@@ -118,6 +118,8 @@ jobs:
           grep -h "app_name" app/src/full/res/values/livetv_app_name.xml
 
       - name: Build APK
+        env:
+          ALLOW_MISSING_RELEASE_KEYS: "true"
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }}
