@@ -219,6 +219,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
+        // Local testing only: test builds carry just the 64-bit ARM code.
+        if ((findProperty("livetvTestBuild") as String?)?.toBoolean() == true) ndk { abiFilters += "arm64-v8a" }
         versionCode = 1081
         versionName = "1.2.0-beta.4"
 
