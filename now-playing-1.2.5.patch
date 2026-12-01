@@ -1,0 +1,2139 @@
+From 836f5aa78f43b521950e3cfd07bdbd7dcbceffa6 Mon Sep 17 00:00:00 2001
+From: John Newell <john.newell@sagecontent.ca>
+Date: Tue, 1 Dec 2026 11:33:30 -0500
+Subject: [PATCH] Launcher: Now playing card, apps in the side menu, OneTube
+ background audio
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Now playing
+- Home's top bar shows what's playing in the background, read from Android's
+  media sessions through the launcher's existing notification access (another
+  app such as Spotify), or from Nuvio's own Music / OneTube audio. One card:
+  the song (opens the app on its player), play/pause, next.
+- Whichever source started playing last stays when paused.
+
+Side menu
+- The app playing in the background shows in the menu with a dot (after the
+  pages), and leaves when its session ends. Music / OneTube get the dot on
+  their own page.
+- Pin any app (hold OK on it → Pin to side menu). Pinned apps sit among the
+  pages in Menu & Features → Pages, moved with the same arrows; OK unpins.
+- App logos come from the app's own icon (monochrome layer, else adaptive
+  foreground, else the plain icon with its tile cut away), sized like page
+  icons; grey, in colour when focused.
+- Settings → Menu & Features → Now Playing: playing app in the menu, card on Home.
+
+OneTube background audio (Settings → OneTube, off by default)
+- Leaving a playing video carries its sound on through Music's background
+  player from where the video stopped; not for live streams.
+- OK on the card, or OneTube in the side menu, opens the video again where the
+  audio got to (the video is lined up with the audio as it starts).
+- It lets go when it ends, after 10 minutes paused, or when a film, show or
+  Live TV starts.
+
+Structure: the logic lives in launcher files (launcher/LauncherMenu.kt,
+launcher/LauncherNavEffects.kt, youtube/OneTubeBackground.kt,
+core/media/NowPlaying.kt, core/apps/MenuIcons.kt); Nuvio One's files only hold
+short hooks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016RKuhuQ9knFoXDnKKjP4kP
+---
+ .../main/java/com/nuvio/tv/MainActivity.kt    |  64 +++-
+ .../com/nuvio/tv/ModernSidebarBlurPanel.kt    |  19 ++
+ .../com/nuvio/tv/core/apps/InstalledApps.kt   |  62 +++-
+ .../tv/core/apps/InstalledAppsViewModel.kt    |   1 +
+ .../java/com/nuvio/tv/core/apps/MenuIcons.kt  | 131 ++++++++
+ .../com/nuvio/tv/core/media/NowPlaying.kt     | 310 +++++++++++++++++
+ .../LauncherNotificationListenerService.kt    |   4 +
+ .../com/nuvio/tv/launcher/LauncherMenu.kt     | 229 +++++++++++++
+ .../nuvio/tv/launcher/LauncherNavEffects.kt   | 107 ++++++
+ .../java/com/nuvio/tv/music/MusicPlayer.kt    |  42 ++-
+ .../components/InstalledAppActionsDialog.kt   |  10 +-
+ .../tv/ui/components/InstalledAppsHomeRow.kt  |   1 +
+ .../nuvio/tv/ui/components/SidebarAppIcon.kt  |  53 +++
+ .../nuvio/tv/ui/navigation/NuvioNavHost.kt    |   6 +-
+ .../nuvio/tv/ui/screens/apps/AppsScreen.kt    |   1 +
+ .../tv/ui/screens/home/HomeNowPlayingCard.kt  | 174 ++++++++++
+ .../tv/ui/screens/home/HomeSettingsDrawer.kt  |   1 +
+ .../tv/ui/screens/home/HomeTopBarHeader.kt    |   2 +
+ .../nuvio/tv/ui/screens/home/ModernAppsRow.kt |   1 +
+ .../settings/SideMenuSettingsContent.kt       |  10 +-
+ .../settings/YouTubeSettingsContent.kt        |   1 +
+ .../com/nuvio/tv/youtube/OneTubeBackground.kt | 312 ++++++++++++++++++
+ app/src/main/res/values/strings_launcher.xml  |   6 +
+ 23 files changed, 1523 insertions(+), 24 deletions(-)
+ create mode 100644 app/src/main/java/com/nuvio/tv/core/apps/MenuIcons.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/core/media/NowPlaying.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/launcher/LauncherMenu.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/launcher/LauncherNavEffects.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/ui/components/SidebarAppIcon.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/ui/screens/home/HomeNowPlayingCard.kt
+ create mode 100644 app/src/main/java/com/nuvio/tv/youtube/OneTubeBackground.kt
+
+diff --git a/app/src/main/java/com/nuvio/tv/MainActivity.kt b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+index d449cd72c..a156f7018 100644
+--- a/app/src/main/java/com/nuvio/tv/MainActivity.kt
++++ b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+@@ -292,9 +292,20 @@ data class DrawerItem(
+     /** A thin line above this item (it starts a new part of the menu). */
+     val sectionStart: Boolean = false,
+     /** Kept at the bottom of the menu, below the rest (Settings). */
+-    val pinnedBottom: Boolean = false
++    val pinnedBottom: Boolean = false,
++    /** Launcher: an app shortcut (pinned, or playing in the background): opens this package instead of a page. */
++    val appPackage: String? = null,
++    /** Launcher: [appPackage]'s logo (MenuIcons). */
++    val appIcon: androidx.compose.ui.graphics.ImageBitmap? = null,
++    /** Launcher: [appIcon] is one colour, tinted like the menu's own icons. */
++    val appIconGlyph: Boolean = false,
++    /** Launcher: playing right now (a small dot on its icon). */
++    val nowPlaying: Boolean = false
+ )
+ 
++/** Launcher: side-menu routes that open an app rather than a page. */
++internal const val APP_SHORTCUT_ROUTE_PREFIX = "launcher_app:"
++
+ /** Live TV fork: the menu entry that holds Guide, On Demand and Recordings. */
+ internal const val LIVE_TV_GROUP_ROUTE = "livetv_menu_group"
+ 
+@@ -1323,6 +1334,8 @@ open class MainActivity : ComponentActivity() {
+                         }
+                     }
+ 
++                    // Launcher: pinned apps and the app playing in the background (launcher/LauncherMenu.kt).
++                    val launcherMenu = com.nuvio.tv.launcher.rememberLauncherMenu()
+                     val strNavHome = stringResource(R.string.nav_home)
+                     val strNavDiscover = stringResource(R.string.nav_discover)
+                     val strNavSearch = stringResource(R.string.nav_search)
+@@ -1350,7 +1363,8 @@ open class MainActivity : ComponentActivity() {
+                         homeHidden,
+                         sideMenuOrder,
+                         sideMenuHidden,
+-                        sideMenuLine
++                        sideMenuLine,
++                        launcherMenu
+                     ) {
+                         val pages = com.nuvio.tv.livetv.calendar.SideMenuPages
+                         val hiddenPages = pages.hidden(sideMenuHidden)
+@@ -1370,19 +1384,21 @@ open class MainActivity : ComponentActivity() {
+                             pages.ON_DEMAND -> if (onDemandInSidebar) DrawerItem(route = Screen.OnDemand.route, label = "On Demand", icon = Icons.Default.VideoLibrary) else null
+                             // YouTube fork: OneTube and Music are ordinary menu pages now, so
+                             // Menu & Features can switch them off and move them like the rest.
+-                            pages.YOUTUBE -> if (id !in hiddenPages) DrawerItem(route = Screen.YouTube.route, label = "OneTube", icon = Icons.Default.PlayCircle, sectionStart = true) else null
+-                            pages.MUSIC -> if (id !in hiddenPages) DrawerItem(route = Screen.Music.route, label = strNavMusic, icon = Icons.Default.LibraryMusic) else null
++                            pages.YOUTUBE -> if (id !in hiddenPages) DrawerItem(route = Screen.YouTube.route, label = "OneTube", icon = Icons.Default.PlayCircle, sectionStart = true, nowPlaying = launcherMenu.playingPage == id) else null
++                            pages.MUSIC -> if (id !in hiddenPages) DrawerItem(route = Screen.Music.route, label = strNavMusic, icon = Icons.Default.LibraryMusic, nowPlaying = launcherMenu.playingPage == id) else null
+                             else -> null
+                         }
+                         buildList {
+                             var lineDone = false
+-                            pages.order(sideMenuOrder).forEach { id ->
++                            launcherMenu.order(sideMenuOrder).forEach { id ->
++                                launcherMenu.appItem(id)?.let { add(it); return@forEach } // Launcher: a pinned app
+                                 val item = page(id) ?: return@forEach
+                                 // The thin line goes above the first of Live TV's pages (not when it's first).
+                                 val line = sideMenuLine && !lineDone && id in pages.LIVE_FAMILY && isNotEmpty()
+                                 if (id in pages.LIVE_FAMILY) lineDone = true
+                                 add(if (line) item.copy(sectionStart = true) else item)
+                             }
++                            launcherMenu.unpinnedPlaying?.let { add(it) } // Launcher: the app playing, if not pinned
+                             // Settings can be taken off the menu (Settings → Menu & Features); the gear at the top
+                             // of Home still opens it.
+                             if (pages.SETTINGS !in hiddenPages) add(
+@@ -2147,8 +2163,15 @@ private fun LegacySidebarScaffold(
+                                     expanded = isExpanded,
+                                     badge = item.badge,
+                                     trailingIcon = null,
++                                    launcherItem = item,
+                                     onClick = {
+                                         keyboardController?.hide()
++                                        // Launcher: an app shortcut opens the app; the menu closes behind it.
++                                        item.appPackage?.let {
++                                            drawerState.setValue(DrawerValue.Closed)
++                                            com.nuvio.tv.launcher.LauncherMenuActions.open(it)
++                                            return@LegacySidebarButton
++                                        }
+                                         onNavigate(item.route)
+                                         navigateToDrawerRoute(
+                                             navController = navController,
+@@ -2332,6 +2355,8 @@ private fun LegacySidebarButton(
+     modifier: Modifier = Modifier,
+     badge: Boolean = false,
+     trailingIcon: ImageVector? = null,
++    /** Launcher: an app shortcut's logo and playing dot come from it. */
++    launcherItem: DrawerItem? = null,
+     onClick: () -> Unit
+ ) {
+     var isFocused by remember { mutableStateOf(false) }
+@@ -2408,7 +2433,16 @@ private fun LegacySidebarButton(
+                     this.selected = selected
+                 }
+         ) {
+-        DrawerItemIcon(
++        if (launcherItem?.appPackage != null) com.nuvio.tv.ui.components.SidebarAppIcon( // Launcher
++            bitmap = launcherItem.appIcon,
++            glyph = launcherItem.appIconGlyph,
++            tint = iconTint,
++            fullColor = isFocused,
++            modifier = Modifier
++                .size(NuvioComponents.tokens.sidebar.iconSize)
++                .align(Alignment.CenterStart)
++                .offset(x = 13.dp)
++        ) else DrawerItemIcon(
+             iconRes = iconRes,
+             icon = icon,
+             tint = iconTint,
+@@ -2427,6 +2461,14 @@ private fun LegacySidebarButton(
+                     .size(9.dp)
+                     .background(Color(0xFFE53935), CircleShape)
+             )
++        } else if (launcherItem?.nowPlaying == true) {
++            // Launcher: playing in the background.
++            com.nuvio.tv.ui.components.SidebarPlayingDot(
++                color = NuvioTheme.colors.Secondary,
++                modifier = Modifier
++                    .align(Alignment.CenterStart)
++                    .offset(x = 13.dp + NuvioComponents.tokens.sidebar.iconSize - 6.dp, y = (-9).dp)
++            )
+         }
+         if (expanded) {
+             // Live TV fork: every label the same size, small enough for all of them to fit (see
+@@ -2954,6 +2996,14 @@ private fun ModernSidebarScaffold(
+                         drawerItemFocusRequesters = drawerItemFocusRequesters,
+                         onDrawerItemFocused = { focusedDrawerIndex = it },
+                         onDrawerItemClick = click@{ targetRoute ->
++                            // Launcher: an app shortcut opens the app; the menu closes behind it.
++                            drawerItems.firstOrNull { it.route == targetRoute }?.appPackage?.let {
++                                pendingSidebarFocusRequest = false
++                                isSidebarExpanded = false
++                                sidebarCollapsePending = false
++                                com.nuvio.tv.launcher.LauncherMenuActions.open(it)
++                                return@click
++                            }
+                             // Live TV fork: Live TV opens its list; its "‹ Live TV" row goes back.
+                             if (targetRoute == LIVE_TV_GROUP_ROUTE) {
+                                 if (drawerItems.none { it.isGroup && it.groupOpen }) pendingLiveTvListFocus = true
+@@ -3143,6 +3193,8 @@ private fun navigateToDrawerRoute(
+     currentRoute: String?,
+     targetRoute: String
+ ) {
++    // Launcher: OneTube playing in the background as audio: its page opens on that video again.
++    if (targetRoute == Screen.YouTube.route && com.nuvio.tv.youtube.OneTubeBackground.reopenFromMenu()) return
+     // Live TV fork: Search picked from the side menu always shows everything, even when the
+     // search screen on top was opened from the guide or On Demand (their limited scope).
+     if (targetRoute == Screen.Search.route) {
+diff --git a/app/src/main/java/com/nuvio/tv/ModernSidebarBlurPanel.kt b/app/src/main/java/com/nuvio/tv/ModernSidebarBlurPanel.kt
+index 07ca26853..ddd93c134 100644
+--- a/app/src/main/java/com/nuvio/tv/ModernSidebarBlurPanel.kt
++++ b/app/src/main/java/com/nuvio/tv/ModernSidebarBlurPanel.kt
+@@ -222,6 +222,10 @@ internal fun ModernSidebarBlurPanel(
+                         label = item.label,
+                         iconRes = item.iconRes,
+                         icon = item.icon,
++                        appIcon = item.appIcon,
++                        appIconGlyph = item.appIconGlyph,
++                        isApp = item.appPackage != null,
++                        nowPlaying = item.nowPlaying,
+                         selected = selectedDrawerRoute == item.route,
+                         focusEnabled = keepSidebarFocusDuringCollapse,
+                         labelAlpha = sidebarLabelAlpha,
+@@ -282,6 +286,10 @@ private fun SidebarNavigationItem(
+     label: String,
+     iconRes: Int?,
+     icon: ImageVector?,
++    appIcon: androidx.compose.ui.graphics.ImageBitmap? = null,
++    appIconGlyph: Boolean = false,
++    isApp: Boolean = false,
++    nowPlaying: Boolean = false,
+     selected: Boolean,
+     focusEnabled: Boolean,
+     labelAlpha: Float,
+@@ -401,6 +409,14 @@ private fun SidebarNavigationItem(
+                 Modifier.size(NuvioComponents.tokens.sidebar.iconSize)
+             }
+             when {
++                // Launcher: an app shortcut (pinned, or playing music).
++                isApp -> com.nuvio.tv.ui.components.SidebarAppIcon(
++                    bitmap = appIcon,
++                    glyph = appIconGlyph,
++                    tint = iconTint,
++                    fullColor = isFocused,
++                    modifier = Modifier.size(NuvioComponents.tokens.sidebar.iconSize)
++                )
+                 icon != null -> Icon(
+                     imageVector = icon,
+                     contentDescription = null,
+@@ -422,6 +438,9 @@ private fun SidebarNavigationItem(
+                         .size(9.dp)
+                         .background(Color(0xFFE53935), CircleShape)
+                 )
++            } else if (nowPlaying) {
++                // Launcher: this app is playing.
++                com.nuvio.tv.ui.components.SidebarPlayingDot(color = accentColor, modifier = Modifier.align(Alignment.TopEnd))
+             }
+         }
+         Spacer(modifier = Modifier.width(SidebarContentGap))
+diff --git a/app/src/main/java/com/nuvio/tv/core/apps/InstalledApps.kt b/app/src/main/java/com/nuvio/tv/core/apps/InstalledApps.kt
+index 48d6d1d9c..51b9c4a47 100644
+--- a/app/src/main/java/com/nuvio/tv/core/apps/InstalledApps.kt
++++ b/app/src/main/java/com/nuvio/tv/core/apps/InstalledApps.kt
+@@ -35,6 +35,12 @@ private const val CUSTOM_ICON_DIR = "custom_app_icons"
+ /** Longest side of a picked icon image, in pixels. */
+ private const val CUSTOM_ICON_MAX_PX = 512
+ 
++/**
++ * Launcher: an app shown in the side menu: its name (the user's own, if they renamed it) and its logo ([MenuIcons]).
++ * [glyph]: the logo is one colour, tinted like the menu's own icons; otherwise it is shown grey.
++ */
++data class MenuApp(val packageName: String, val label: String, val icon: Bitmap?, val glyph: Boolean)
++
+ /** One app that can be opened from the launcher. */
+ data class InstalledApp(
+     val packageName: String,
+@@ -51,7 +57,9 @@ data class InstalledApp(
+     /** The user hid this app from the Home row. It still shows (dimmed) on the Apps page so it can be shown again. */
+     val hidden: Boolean = false,
+     /** The user hid this app from the Apps page (this profile). The gear panel's Apps still lists it. */
+-    val hiddenOnPage: Boolean = false
++    val hiddenOnPage: Boolean = false,
++    /** Launcher: pinned to the side menu, like a taskbar shortcut (this profile). */
++    val pinned: Boolean = false
+ )
+ 
+ /**
+@@ -69,6 +77,8 @@ class InstalledAppsRepository @Inject constructor(
+ 
+     // Banners are 320x180, icons much smaller; 48 entries covers a home row + the Apps grid.
+     private val images = LruCache<String, Bitmap>(48)
++    // Side-menu logos (pinned apps and the app playing), by package.
++    private val menuIcons = LruCache<String, MenuIcon>(16)
+ 
+     // Everything here (the order, hidden apps, names, icon pack and icon picks) belongs to the Nuvio profile in use: the
+     // first profile keeps the original file, each other profile has its own ("launcher_apps_p<id>") and starts with the
+@@ -88,6 +98,8 @@ class InstalledAppsRepository @Inject constructor(
+     private val savedHidden = MutableStateFlow(AppHidden.decode(prefs.getString(KEY_HIDDEN, null)))
+     // Apps the user hid from the Apps page (package names).
+     private val savedHiddenPage = MutableStateFlow(AppHidden.decode(prefs.getString(KEY_HIDDEN_PAGE, null)))
++    // Apps pinned to the side menu (package names), in the order they were pinned.
++    private val savedPinned = MutableStateFlow(AppOrder.decode(prefs.getString(KEY_PINNED, null)))
+ 
+     init {
+         // Switching profile loads that profile's arrangement.
+@@ -104,6 +116,7 @@ class InstalledAppsRepository @Inject constructor(
+                 savedIcons.value = AppLabels.decode(next.getString(KEY_ICONS, null))
+                 savedHidden.value = AppHidden.decode(next.getString(KEY_HIDDEN, null))
+                 savedHiddenPage.value = AppHidden.decode(next.getString(KEY_HIDDEN_PAGE, null))
++                savedPinned.value = AppOrder.decode(next.getString(KEY_PINNED, null))
+             }
+         }
+     }
+@@ -111,7 +124,7 @@ class InstalledAppsRepository @Inject constructor(
+     val selectedIconPack: StateFlow<String?> = savedPack.asStateFlow()
+ 
+     /** Emits the current list at once, then again whenever the set of apps or their order changes. */
+-    val apps: Flow<List<InstalledApp>> = combine(installed(), savedOrder, savedLabels, savedPack, savedIcons, savedHidden, savedHiddenPage) { values ->
++    val apps: Flow<List<InstalledApp>> = combine(installed(), savedOrder, savedLabels, savedPack, savedIcons, savedHidden, savedHiddenPage, savedPinned) { values ->
+         @Suppress("UNCHECKED_CAST")
+         val list = values[0] as List<InstalledApp>
+         @Suppress("UNCHECKED_CAST")
+@@ -125,10 +138,12 @@ class InstalledAppsRepository @Inject constructor(
+         val hidden = values[5] as Set<String>
+         @Suppress("UNCHECKED_CAST")
+         val hiddenPage = values[6] as Set<String>
++        @Suppress("UNCHECKED_CAST")
++        val pinned = (values[7] as List<String>).toSet()
+         AppOrder.apply(
+             list.map { app ->
+                 val named = labels[app.packageName]?.let { app.copy(label = it) } ?: app
+-                named.copy(iconKey = IconChoice.key(pack, icons[app.packageName]), hidden = app.packageName in hidden, hiddenOnPage = app.packageName in hiddenPage)
++                named.copy(iconKey = IconChoice.key(pack, icons[app.packageName]), hidden = app.packageName in hidden, hiddenOnPage = app.packageName in hiddenPage, pinned = app.packageName in pinned)
+             },
+             order
+         )
+@@ -151,6 +166,25 @@ class InstalledAppsRepository @Inject constructor(
+         savedHiddenPage.value = updated
+     }
+ 
++    /** Launcher: the apps pinned to the side menu (package names, in the order pinned), for the profile in use. Where they sit in the menu is part of the page order (SideMenuPages.orderWithApps). */
++    val pinned: StateFlow<List<String>> = savedPinned.asStateFlow()
++
++    /** The names the user gave apps (package to name), so the side menu follows a rename. */
++    val labels: StateFlow<Map<String, String>> = savedLabels.asStateFlow()
++
++    /** Pins [app] to the side menu (at the end) or takes it off. */
++    fun setPinned(app: InstalledApp, pinned: Boolean) = setPinned(app.packageName, pinned)
++
++    fun setPinned(packageName: String, pinned: Boolean) {
++        val now = savedPinned.value
++        savePinned(if (pinned) (now - packageName) + packageName else now - packageName)
++    }
++
++    private fun savePinned(list: List<String>) {
++        prefs.edit().putString(KEY_PINNED, AppOrder.encode(list)).apply()
++        savedPinned.value = list
++    }
++
+     /** Uses the icon pack [packageName] for every app; null goes back to each app's own icon. Per-app picks are kept. */
+     fun setIconPack(packageName: String?) {
+         val clean = packageName?.takeIf { it.isNotBlank() }
+@@ -259,6 +293,7 @@ class InstalledAppsRepository @Inject constructor(
+         const val KEY_ICONS = "icons"
+         const val KEY_HIDDEN = "hidden"
+         const val KEY_HIDDEN_PAGE = "hidden_page"
++        const val KEY_PINNED = "pinned_menu"
+     }
+ 
+     private fun query(): List<InstalledApp> {
+@@ -331,15 +366,30 @@ class InstalledAppsRepository @Inject constructor(
+     }
+ 
+     /** Opens the app. False when it has nothing to open (for example it was just removed). */
+-    fun launch(app: InstalledApp): Boolean {
+-        val intent = pm.getLeanbackLaunchIntentForPackage(app.packageName)
+-            ?: pm.getLaunchIntentForPackage(app.packageName)
++    fun launch(app: InstalledApp): Boolean = launch(app.packageName)
++
++    /** Opens the app [packageName] (also a side-menu shortcut). False when it has nothing to open. */
++    fun launch(packageName: String): Boolean {
++        val intent = pm.getLeanbackLaunchIntentForPackage(packageName)
++            ?: pm.getLaunchIntentForPackage(packageName)
+             ?: return false
+         return runCatching {
+             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+         }.isSuccess
+     }
+ 
++    /**
++     * [packageName] as the side menu shows it: name and square icon (never its banner), loaded off the main thread.
++     * Null when the app isn't installed (a pinned app that was removed).
++     */
++    suspend fun menuApp(packageName: String): MenuApp? = withContext(Dispatchers.IO) {
++        val info = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull() ?: return@withContext null
++        val label = savedLabels.value[packageName] ?: pm.getApplicationLabel(info).toString()
++        val icon = menuIcons.get(packageName)
++            ?: runCatching { MenuIcons.load(context, pm, packageName) }.getOrNull()?.also { menuIcons.put(packageName, it) }
++        MenuApp(packageName, label, icon?.bitmap, icon?.glyph == true)
++    }
++
+     /** The system's page for the app: Force stop, Uninstall, Clear data. */
+     fun openAppInfo(app: InstalledApp): Boolean = runCatching {
+         context.startActivity(
+diff --git a/app/src/main/java/com/nuvio/tv/core/apps/InstalledAppsViewModel.kt b/app/src/main/java/com/nuvio/tv/core/apps/InstalledAppsViewModel.kt
+index 3a7b4047e..f4a209989 100644
+--- a/app/src/main/java/com/nuvio/tv/core/apps/InstalledAppsViewModel.kt
++++ b/app/src/main/java/com/nuvio/tv/core/apps/InstalledAppsViewModel.kt
+@@ -40,6 +40,7 @@ class InstalledAppsViewModel @Inject constructor(
+     fun moveAmongAll(app: InstalledApp, delta: Int) = repository.move(apps.value, app, delta)
+     fun setHidden(app: InstalledApp, hidden: Boolean) = repository.setHidden(app, hidden)
+     fun setHiddenOnPage(app: InstalledApp, hidden: Boolean) = repository.setHiddenOnPage(app, hidden)
++    fun setPinned(app: InstalledApp, pinned: Boolean) = repository.setPinned(app, pinned)
+     fun openAppInfo(app: InstalledApp) = repository.openAppInfo(app)
+     fun rename(app: InstalledApp, name: String?) = repository.rename(app, name)
+ 
+diff --git a/app/src/main/java/com/nuvio/tv/core/apps/MenuIcons.kt b/app/src/main/java/com/nuvio/tv/core/apps/MenuIcons.kt
+new file mode 100644
+index 000000000..2d99e9552
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/core/apps/MenuIcons.kt
+@@ -0,0 +1,131 @@
++package com.nuvio.tv.core.apps
++
++import android.content.Context
++import android.content.pm.PackageManager
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.Rect
++import android.graphics.RectF
++import android.graphics.drawable.AdaptiveIconDrawable
++import android.graphics.drawable.Drawable
++import android.os.Build
++import java.io.File
++
++/** Launcher: an app's icon for the side menu. [glyph]: a one-colour shape, tinted exactly like the menu's own icons. */
++class MenuIcon(val bitmap: Bitmap, val glyph: Boolean)
++
++/**
++ * Launcher: side-menu icons for apps, made to sit with the menu's own icons: the logo alone (no tile or background),
++ * transparent, trimmed and sized like a page icon. Best first:
++ *  1. the adaptive icon's monochrome layer (Android 13+), one colour;
++ *  2. the adaptive icon's foreground layer (the logo without its background), shown grey;
++ *  3. the plain icon with a plain-coloured tile behind the logo cut away, shown grey.
++ * (A media notification's small icon is not used: TV apps often give a generic play symbol there.)
++ */
++object MenuIcons {
++    const val SIZE_PX = 96
++    /** How much of the square the logo fills, like a Material icon's 20 of 24. */
++    private const val FILL = 0.84f
++    /** Colour distance (per channel) still counted as the tile's colour. */
++    private const val TILE_TOLERANCE = 40
++
++    @Volatile private var cleaned = false
++
++    /** [pkg]'s menu icon (see the class comment). Call off the main thread. Null when the app isn't installed. */
++    fun load(context: Context, pm: PackageManager, pkg: String): MenuIcon? {
++        dropOldGlyphs(context)
++        val icon = runCatching { pm.getApplicationInfo(pkg, 0).loadIcon(pm) }.getOrNull() ?: return null
++        if (icon is AdaptiveIconDrawable) {
++            if (Build.VERSION.SDK_INT >= 33) {
++                icon.monochrome?.let { mono -> shape(render(mono, 192))?.let { return MenuIcon(it, true) } }
++            }
++            icon.foreground?.let { fg -> shape(cutTile(render(fg, 192)))?.let { return MenuIcon(it, false) } }
++        }
++        return shape(cutTile(render(icon, 192)))?.let { MenuIcon(it, false) }
++    }
++
++    /** Earlier test builds kept notification icons here; they are no longer used. */
++    private fun dropOldGlyphs(context: Context) {
++        if (cleaned) return
++        cleaned = true
++        runCatching { File(context.filesDir, "menu_glyphs").deleteRecursively() }
++    }
++
++    private fun render(d: Drawable, px: Int): Bitmap {
++        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
++        val old = Rect(d.bounds)
++        d.setBounds(0, 0, px, px)
++        d.draw(Canvas(b))
++        d.bounds = old
++        return b
++    }
++
++    /**
++     * An icon drawn on a plain tile (all four corners the same solid colour): the tile is cut away, starting from the
++     * edges, so only the logo is left. Parts of the logo in the tile's colour stay when the logo surrounds them (the
++     * dark bars inside a round logo, say). Icons without such a tile are returned as they are.
++     */
++    internal fun cutTile(src: Bitmap): Bitmap {
++        val w = src.width
++        val h = src.height
++        val px = IntArray(w * h)
++        src.getPixels(px, 0, w, 0, 0, w, h)
++        val corners = intArrayOf(px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1])
++        if (corners.any { Color.alpha(it) < 250 }) return src
++        val tile = corners[0]
++        fun near(c: Int, ref: Int) = Color.alpha(c) > 200 &&
++            kotlin.math.abs(Color.red(c) - Color.red(ref)) <= TILE_TOLERANCE &&
++            kotlin.math.abs(Color.green(c) - Color.green(ref)) <= TILE_TOLERANCE &&
++            kotlin.math.abs(Color.blue(c) - Color.blue(ref)) <= TILE_TOLERANCE
++        if (corners.any { !near(it, tile) }) return src
++        // Flood fill from the edges: whatever of the tile's colour is reached becomes transparent.
++        val seen = BooleanArray(w * h)
++        val stack = ArrayDeque<Int>()
++        for (x in 0 until w) { stack.add(x); stack.add((h - 1) * w + x) }
++        for (y in 0 until h) { stack.add(y * w); stack.add(y * w + w - 1) }
++        while (stack.isNotEmpty()) {
++            val i = stack.removeLast()
++            if (seen[i]) continue
++            seen[i] = true
++            if (!near(px[i], tile)) continue
++            px[i] = Color.TRANSPARENT
++            val x = i % w
++            val y = i / w
++            if (x > 0) stack.add(i - 1)
++            if (x < w - 1) stack.add(i + 1)
++            if (y > 0) stack.add(i - w)
++            if (y < h - 1) stack.add(i + w)
++        }
++        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
++    }
++
++    /** Cuts away the empty edges and centres what's left in a [SIZE_PX] square. Null when nothing is drawn. */
++    internal fun shape(src: Bitmap): Bitmap? {
++        val w = src.width
++        val h = src.height
++        val px = IntArray(w * h)
++        src.getPixels(px, 0, w, 0, 0, w, h)
++        var l = w; var t = h; var r = -1; var b = -1
++        for (y in 0 until h) for (x in 0 until w) {
++            if ((px[y * w + x] ushr 24) > 24) {
++                if (x < l) l = x
++                if (x > r) r = x
++                if (y < t) t = y
++                if (y > b) b = y
++            }
++        }
++        if (r < 0) return null
++        val cw = r - l + 1
++        val ch = b - t + 1
++        val scale = SIZE_PX * FILL / maxOf(cw, ch)
++        val dw = cw * scale
++        val dh = ch * scale
++        val out = Bitmap.createBitmap(SIZE_PX, SIZE_PX, Bitmap.Config.ARGB_8888)
++        val left = (SIZE_PX - dw) / 2f
++        val top = (SIZE_PX - dh) / 2f
++        Canvas(out).drawBitmap(src, Rect(l, t, r + 1, b + 1), RectF(left, top, left + dw, top + dh), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
++        return out
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/core/media/NowPlaying.kt b/app/src/main/java/com/nuvio/tv/core/media/NowPlaying.kt
+new file mode 100644
+index 000000000..094500d4a
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/core/media/NowPlaying.kt
+@@ -0,0 +1,310 @@
++package com.nuvio.tv.core.media
++
++import android.app.ActivityOptions
++import android.content.ComponentName
++import android.content.Context
++import android.graphics.Bitmap
++import android.media.MediaMetadata
++import android.media.session.MediaController
++import android.media.session.MediaSession
++import android.media.session.MediaSessionManager
++import android.media.session.PlaybackState
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import androidx.compose.runtime.Immutable
++import androidx.compose.ui.graphics.ImageBitmap
++import androidx.compose.ui.graphics.asImageBitmap
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharedFlow
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asSharedFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.stateIn
++import kotlinx.coroutines.launch
++
++/** Where what's playing comes from: another app, or Nuvio's own Music, or a OneTube video carried on as audio. */
++enum class NowPlayingSource { EXTERNAL, MUSIC, ONETUBE }
++
++/** Launcher: what is playing in the background (Spotify, Plexamp, YouTube Music… or Nuvio's own Music and OneTube). */
++@Immutable
++data class NowPlayingInfo(
++    val packageName: String,
++    val appLabel: String,
++    val title: String,
++    /** The artist, or whatever the app puts under the title. */
++    val subtitle: String,
++    val art: ImageBitmap?,
++    val isPlaying: Boolean,
++    val canSkipPrevious: Boolean,
++    val canSkipNext: Boolean,
++    val source: NowPlayingSource = NowPlayingSource.EXTERNAL,
++    /** The art as an address, when there is no picture ([art]) to hand (Nuvio's own Music and OneTube). */
++    val artUrl: String? = null,
++    /** [NowPlayingSource.ONETUBE]: the video. */
++    val videoId: String? = null
++)
++
++/**
++ * Launcher: the stock Android TV home shows a "Now playing" card for media playing in another app. A Home app can
++ * read the same thing from Android's media sessions, which needs notification access: the launcher's notification
++ * listener already has it (first-run setup), so [start] is called when that listener connects.
++ *
++ * Everything here runs on the main thread.
++ */
++object NowPlaying {
++    private const val TAG = "NowPlaying"
++    private const val ART_MAX_PX = 160
++
++    private val main = Handler(Looper.getMainLooper())
++    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++
++    /** Another app's session. */
++    private val _external = MutableStateFlow<NowPlayingInfo?>(null)
++    /** Another app's session, playing or paused, whatever the card shows (that app's entry in the side menu). */
++    val external: StateFlow<NowPlayingInfo?> get() = _external
++    /** Nuvio's own Music, or a OneTube video carried on as audio ([attachInApp]). */
++    private val _inApp = MutableStateFlow<NowPlayingInfo?>(null)
++    /** Nuvio's own audio, playing or paused, whatever the card shows (the side menu's dot on Music / OneTube). */
++    val inApp: StateFlow<NowPlayingInfo?> get() = _inApp
++
++    private var appWasPlaying = false
++    private var extWasPlaying = false
++    /** Nuvio's own audio started playing more recently than the other app's. */
++    private var preferInApp = false
++
++    /**
++     * What to show, or null when nothing is playing or paused. Whatever is playing wins. When both or neither are,
++     * the one that started playing last stays, so pausing it keeps its card instead of switching to the other.
++     */
++    val current: StateFlow<NowPlayingInfo?> = combine(_external, _inApp) { ext, app ->
++        val appPlaying = app?.isPlaying == true
++        val extPlaying = ext?.isPlaying == true
++        if (appPlaying && !appWasPlaying) preferInApp = true
++        if (extPlaying && !extWasPlaying) preferInApp = false
++        appWasPlaying = appPlaying
++        extWasPlaying = extPlaying
++        when {
++            appPlaying && !extPlaying -> app
++            extPlaying && !appPlaying -> ext
++            preferInApp -> app ?: ext
++            else -> ext ?: app
++        }
++    }.stateIn(mainScope, SharingStarted.Eagerly, null)
++
++    private val _navRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
++    /** Pages to open (OK on the card for Nuvio's own Music). MainActivity navigates. */
++    val navRequests: SharedFlow<String> = _navRequests.asSharedFlow()
++
++    private var inAppJob: Job? = null
++    /** Music has played since the app started: a queue restored from last time doesn't count as "paused". */
++    private var inAppHeard = false
++
++    /**
++     * Follows Nuvio's own Music player (which also plays OneTube videos carried on as audio). Called once by
++     * MainActivity; works without notification access.
++     */
++    fun attachInApp(context: Context) {
++        if (inAppJob != null) return
++        val app = context.applicationContext
++        val musicLabel = runCatching { app.getString(com.nuvio.tv.R.string.music_nav_label) }.getOrDefault("Music")
++        inAppJob = mainScope.launch {
++            com.nuvio.tv.music.MusicPlayer.state.collect { s ->
++                val song = s.song
++                if (s.isPlaying || s.isBuffering) inAppHeard = true
++                _inApp.value = if (song == null || !inAppHeard) null else {
++                    val oneTube = com.nuvio.tv.youtube.OneTubeBackground.owns(song)
++                    NowPlayingInfo(
++                        packageName = app.packageName,
++                        appLabel = if (oneTube) "OneTube" else musicLabel,
++                        title = song.title,
++                        subtitle = song.artist,
++                        art = null,
++                        artUrl = song.thumbnailUrl,
++                        isPlaying = s.isPlaying || s.isBuffering,
++                        // A carried-on video is one video, not a queue.
++                        canSkipPrevious = !oneTube,
++                        canSkipNext = !oneTube,
++                        source = if (oneTube) NowPlayingSource.ONETUBE else NowPlayingSource.MUSIC,
++                        videoId = song.videoId
++                    )
++                }
++            }
++        }
++    }
++
++    /** Nuvio's own audio was handed back to a video: stop showing it until Music plays again. */
++    fun forgetInApp() {
++        inAppHeard = false
++        _inApp.value = null
++    }
++
++    /** OK on the card for Nuvio's own audio: Music opens its page, a OneTube video opens again where it got to. */
++    fun openInApp(info: NowPlayingInfo) {
++        when (info.source) {
++            NowPlayingSource.ONETUBE -> info.videoId?.let(com.nuvio.tv.youtube.OneTubeBackground::requestReopen)
++            NowPlayingSource.MUSIC -> _navRequests.tryEmit(com.nuvio.tv.ui.navigation.Screen.Music.route)
++            NowPlayingSource.EXTERNAL -> Unit
++        }
++    }
++
++    private val inAppShown: Boolean get() = current.value?.source?.let { it != NowPlayingSource.EXTERNAL } == true
++    private var appContext: Context? = null
++    private var manager: MediaSessionManager? = null
++    private var sessions: List<MediaController> = emptyList()
++    private val watched = mutableMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
++    private var shown: MediaController? = null
++    private var artSource: Bitmap? = null
++    private var art: ImageBitmap? = null
++
++    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
++        onSessionsChanged(list.orEmpty())
++    }
++
++    /** [listener] is the app's enabled notification listener: it is what lets the launcher see other apps' sessions. */
++    fun start(context: Context, listener: ComponentName) {
++        main.post {
++            if (manager != null) return@post
++            val ctx = context.applicationContext
++            val msm = ctx.getSystemService(MediaSessionManager::class.java) ?: return@post
++            runCatching {
++                msm.addOnActiveSessionsChangedListener(sessionsListener, listener, main)
++                appContext = ctx
++                manager = msm
++                onSessionsChanged(msm.getActiveSessions(listener))
++            }.onFailure { Log.w(TAG, "Media sessions not available", it) }
++        }
++    }
++
++    fun stop() {
++        main.post {
++            runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
++            manager = null
++            onSessionsChanged(emptyList())
++        }
++    }
++
++    fun playPause() {
++        if (inAppShown) { com.nuvio.tv.music.MusicPlayer.toggle(); return }
++        val c = shown ?: return
++        if (c.playbackState?.state.isPlayingState()) c.transportControls.pause() else c.transportControls.play()
++    }
++
++    fun skipNext() {
++        if (inAppShown) com.nuvio.tv.music.MusicPlayer.next() else shown?.transportControls?.skipToNext()
++    }
++
++    fun skipPrevious() {
++        if (inAppShown) com.nuvio.tv.music.MusicPlayer.previous() else shown?.transportControls?.skipToPrevious()
++    }
++
++    /**
++     * Opens the app that is playing, on its own player screen when it offers one (the session's activity), the way
++     * the stock home's card does. Falls back to [fallback] for any other package (a pinned app, say).
++     */
++    fun open(context: Context, packageName: String, fallback: () -> Boolean): Boolean {
++        val c = shown?.takeIf { it.packageName == packageName }
++        val pending = c?.sessionActivity
++        if (pending != null) {
++            val sent = runCatching {
++                if (Build.VERSION.SDK_INT >= 34) {
++                    val options = ActivityOptions.makeBasic()
++                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
++                        .toBundle()
++                    pending.send(context, 0, null, null, null, null, options)
++                } else {
++                    pending.send()
++                }
++            }.isSuccess
++            if (sent) return true
++        }
++        return fallback()
++    }
++
++    private fun onSessionsChanged(list: List<MediaController>) {
++        val own = appContext?.packageName
++        // Nuvio's own players (films, Live TV, OneTube, Music) have their own screens: only other apps count.
++        sessions = list.filter { it.packageName != own }
++        val tokens = sessions.map { it.sessionToken }.toSet()
++        watched.keys.filter { it !in tokens }.forEach { token ->
++            watched.remove(token)?.let { (controller, callback) -> runCatching { controller.unregisterCallback(callback) } }
++        }
++        sessions.forEach { controller ->
++            if (controller.sessionToken in watched) return@forEach
++            val callback = object : MediaController.Callback() {
++                override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
++                override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
++                override fun onSessionDestroyed() = refresh()
++            }
++            runCatching { controller.registerCallback(callback, main) }
++            watched[controller.sessionToken] = controller to callback
++        }
++        refresh()
++    }
++
++    private fun refresh() {
++        // Android lists sessions most important first. Something playing wins; else the first paused one, which the
++        // stock home also keeps showing so it can be resumed.
++        val live = sessions.filter { it.playbackState?.state.isShowableState() }
++        val pick = live.firstOrNull { it.playbackState?.state.isPlayingState() } ?: live.firstOrNull()
++        shown = pick
++        _external.value = pick?.let(::infoFor)
++    }
++
++    private fun infoFor(c: MediaController): NowPlayingInfo? {
++        val meta = c.metadata
++        val description = meta?.description
++        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: description?.title?.toString()
++        if (title.isNullOrBlank()) return null
++        val subtitle = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
++            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
++            ?: description?.subtitle?.toString()
++            ?: ""
++        val source = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
++            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
++            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
++            ?: description?.iconBitmap
++        if (source !== artSource) {
++            artSource = source
++            art = source?.let { runCatching { scaled(it).asImageBitmap() }.getOrNull() }
++        }
++        val actions = c.playbackState?.actions ?: 0L
++        val pm = appContext?.packageManager
++        val label = pm?.let { runCatching { it.getApplicationLabel(it.getApplicationInfo(c.packageName, 0)).toString() }.getOrNull() }
++            ?: c.packageName
++        return NowPlayingInfo(
++            packageName = c.packageName,
++            appLabel = label,
++            title = title,
++            subtitle = subtitle,
++            art = art,
++            isPlaying = c.playbackState?.state.isPlayingState(),
++            canSkipPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
++            canSkipNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
++        )
++    }
++
++    /** Album art can be full size; the card shows it at 40dp. */
++    private fun scaled(b: Bitmap): Bitmap {
++        val longest = maxOf(b.width, b.height)
++        if (longest <= ART_MAX_PX) return b
++        val s = ART_MAX_PX.toFloat() / longest
++        return Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true)
++    }
++
++    private fun Int?.isPlayingState() = this == PlaybackState.STATE_PLAYING ||
++        this == PlaybackState.STATE_BUFFERING ||
++        this == PlaybackState.STATE_CONNECTING
++
++    private fun Int?.isShowableState() = isPlayingState() || this == PlaybackState.STATE_PAUSED ||
++        this == PlaybackState.STATE_FAST_FORWARDING || this == PlaybackState.STATE_REWINDING ||
++        this == PlaybackState.STATE_SKIPPING_TO_NEXT || this == PlaybackState.STATE_SKIPPING_TO_PREVIOUS ||
++        this == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM
++}
+diff --git a/app/src/main/java/com/nuvio/tv/core/notification/LauncherNotificationListenerService.kt b/app/src/main/java/com/nuvio/tv/core/notification/LauncherNotificationListenerService.kt
+index 2b05425c4..9585add93 100644
+--- a/app/src/main/java/com/nuvio/tv/core/notification/LauncherNotificationListenerService.kt
++++ b/app/src/main/java/com/nuvio/tv/core/notification/LauncherNotificationListenerService.kt
+@@ -145,6 +145,8 @@ class LauncherNotificationListenerService : NotificationListenerService() {
+         loadDismissedSignatures()
+         Log.d(TAG, "Notification listener connected")
+         refreshActiveNotifications()
++        // Launcher: notification access is also what lets a Home app see other apps' media (the Now playing card).
++        com.nuvio.tv.core.media.NowPlaying.start(this, android.content.ComponentName(this, LauncherNotificationListenerService::class.java))
+         // The user was sent to Settings to turn this on: bring the setup back in front of them.
+         if (com.nuvio.tv.core.launcher.LauncherSetup.consumeAwaitingSettings(this)) {
+             com.nuvio.tv.core.launcher.LauncherSetup.bringToFront(this)
+@@ -156,6 +158,7 @@ class LauncherNotificationListenerService : NotificationListenerService() {
+         if (instance == this) {
+             instance = null
+         }
++        com.nuvio.tv.core.media.NowPlaying.stop()
+         Log.d(TAG, "Notification listener disconnected")
+     }
+ 
+@@ -165,6 +168,7 @@ class LauncherNotificationListenerService : NotificationListenerService() {
+         refreshActiveNotifications()
+     }
+ 
++
+     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+         super.onNotificationRemoved(sbn)
+         sbn ?: return
+diff --git a/app/src/main/java/com/nuvio/tv/launcher/LauncherMenu.kt b/app/src/main/java/com/nuvio/tv/launcher/LauncherMenu.kt
+new file mode 100644
+index 000000000..d632531b2
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/launcher/LauncherMenu.kt
+@@ -0,0 +1,229 @@
++package com.nuvio.tv.launcher
++
++import android.annotation.SuppressLint
++import android.content.Context
++import android.widget.Toast
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.Immutable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.produceState
++import androidx.compose.runtime.remember
++import androidx.compose.ui.graphics.ImageBitmap
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.platform.LocalContext
++import com.nuvio.tv.APP_SHORTCUT_ROUTE_PREFIX
++import com.nuvio.tv.DrawerItem
++import com.nuvio.tv.R
++import com.nuvio.tv.core.apps.InstalledAppsRepository
++import com.nuvio.tv.core.apps.MenuApp
++import com.nuvio.tv.core.media.NowPlaying
++import com.nuvio.tv.core.media.NowPlayingSource
++import com.nuvio.tv.livetv.calendar.SideMenuPages
++import com.nuvio.tv.ui.screens.settings.SettingsGroupCard
++import com.nuvio.tv.ui.screens.settings.SettingsToggleRow
++import dagger.hilt.EntryPoint
++import dagger.hilt.InstallIn
++import dagger.hilt.android.EntryPointAccessors
++import dagger.hilt.components.SingletonComponent
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/*
++ * Launcher: pinned apps and the app playing in the background, in the side menu. Kept in launcher files so Nuvio One's
++ * files only hold short hooks into it.
++ */
++
++@EntryPoint
++@InstallIn(SingletonComponent::class)
++interface LauncherEntryPoint {
++    fun installedAppsRepository(): InstalledAppsRepository
++}
++
++internal fun launcherApps(context: Context): InstalledAppsRepository =
++    EntryPointAccessors.fromApplication(context.applicationContext, LauncherEntryPoint::class.java).installedAppsRepository()
++
++/** Settings → Menu & Features → Now Playing. Kept on this device. */
++object LauncherNowPlayingSettings {
++    private const val PREFS = "launcher_now_playing"
++    private const val KEY_IN_MENU = "playing_app_in_menu"
++    private const val KEY_CARD = "card_on_home"
++
++    @Volatile private var loaded = false
++    private val _inMenu = MutableStateFlow(true)
++    private val _card = MutableStateFlow(true)
++
++    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++
++    private fun load(context: Context) {
++        if (loaded) return
++        synchronized(this) {
++            if (loaded) return
++            val p = prefs(context)
++            _inMenu.value = p.getBoolean(KEY_IN_MENU, true)
++            _card.value = p.getBoolean(KEY_CARD, true)
++            loaded = true
++        }
++    }
++
++    /** Another app playing in the background shows in the side menu. */
++    fun playingAppInMenu(context: Context): StateFlow<Boolean> { load(context); return _inMenu.asStateFlow() }
++
++    /** The Now playing card in Home's top bar. */
++    fun cardOnHome(context: Context): StateFlow<Boolean> { load(context); return _card.asStateFlow() }
++
++    fun setPlayingAppInMenu(context: Context, on: Boolean) {
++        load(context); _inMenu.value = on; prefs(context).edit().putBoolean(KEY_IN_MENU, on).apply()
++    }
++
++    fun setCardOnHome(context: Context, on: Boolean) {
++        load(context); _card.value = on; prefs(context).edit().putBoolean(KEY_CARD, on).apply()
++    }
++}
++
++/** Pinned apps in the side menu's page order (Menu & Features → Pages), kept in it as "app:<package>". */
++object LauncherMenuOrder {
++    const val APP_PREFIX = "app:"
++
++    fun appId(packageName: String) = APP_PREFIX + packageName
++
++    fun isApp(id: String) = id.startsWith(APP_PREFIX)
++
++    fun packageOf(id: String) = id.removePrefix(APP_PREFIX)
++
++    /**
++     * The menu's order with the apps pinned to it ([pinned], package names) among the pages, where they were moved
++     * to. An app not placed yet goes after the pages; unpinned apps are left out. Pages-only readers
++     * (SideMenuPages.order) skip the app entries.
++     */
++    fun orderWithApps(saved: String, pinned: List<String>): List<String> {
++        val out = SideMenuPages.order(saved).toMutableList()
++        val tokens = saved.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
++        val pinnedIds = pinned.map(::appId).toSet()
++        tokens.forEachIndexed { i, token ->
++            if (token !in pinnedIds || token in out) return@forEachIndexed
++            // Right after whatever came before it in the saved order.
++            val before = tokens.take(i).lastOrNull { it in out }
++            out.add(if (before == null) 0 else out.indexOf(before) + 1, token)
++        }
++        pinned.map(::appId).filter { it !in out }.forEach { out.add(it) }
++        return out
++    }
++}
++
++/** What the side menu adds: app entries, and which of Nuvio's own pages gets the playing dot. */
++@Immutable
++class LauncherMenu(
++    private val pinned: List<String>,
++    private val items: Map<String, DrawerItem>,
++    private val playingApp: String?,
++    /** Music or OneTube (SideMenuPages ids) while Nuvio's own audio plays or is paused there. */
++    val playingPage: String?
++) {
++    /** The page order with pinned apps in it. */
++    fun order(saved: String): List<String> = LauncherMenuOrder.orderWithApps(saved, pinned)
++
++    /** The menu entry for a pinned app's id in [order]; null for pages (and for an app still loading). */
++    fun appItem(id: String): DrawerItem? = if (LauncherMenuOrder.isApp(id)) items[LauncherMenuOrder.packageOf(id)] else null
++
++    /** The app playing in the background when it isn't pinned: it goes after the pages. */
++    val unpinnedPlaying: DrawerItem? get() = playingApp?.takeIf { it !in pinned }?.let { items[it] }
++}
++
++/** The side menu's app entries, kept up to date. */
++@Composable
++fun rememberLauncherMenu(): LauncherMenu {
++    val context = LocalContext.current
++    val repo = remember { launcherApps(context) }
++    LaunchedEffect(Unit) {
++        LauncherMenuActions.attach(context)
++        NowPlaying.attachInApp(context)
++    }
++    val pinned by repo.pinned.collectAsState()
++    val inMenu by remember { LauncherNowPlayingSettings.playingAppInMenu(context) }.collectAsState()
++    val playingApp = NowPlaying.external.collectAsState().value?.packageName?.takeIf { inMenu }
++    // Nuvio's own audio: the dot goes on Music, or on OneTube for a video carried on as audio.
++    val playingPage = when (NowPlaying.inApp.collectAsState().value?.source) {
++        NowPlayingSource.MUSIC -> SideMenuPages.MUSIC
++        NowPlayingSource.ONETUBE -> SideMenuPages.YOUTUBE
++        else -> null
++    }
++    val packages = remember(pinned, playingApp) { (pinned + listOfNotNull(playingApp)).distinct() }
++    // Loaded again when an app is renamed.
++    val labels by repo.labels.collectAsState()
++    val apps by produceState(initialValue = emptyList<Pair<MenuApp, ImageBitmap?>>(), packages, labels) {
++        value = packages.mapNotNull { pkg -> repo.menuApp(pkg)?.let { it to it.icon?.asImageBitmap() } }
++    }
++    return remember(pinned, apps, playingApp, playingPage) {
++        val items = apps.associate { (app, icon) ->
++            app.packageName to DrawerItem(
++                route = APP_SHORTCUT_ROUTE_PREFIX + app.packageName,
++                label = app.label,
++                appPackage = app.packageName,
++                appIcon = icon,
++                appIconGlyph = app.glyph,
++                nowPlaying = app.packageName == playingApp
++            )
++        }
++        LauncherMenu(pinned, items, playingApp, playingPage)
++    }
++}
++
++/** Opening a menu app. */
++object LauncherMenuActions {
++    @SuppressLint("StaticFieldLeak") // the application context
++    @Volatile private var appContext: Context? = null
++
++    internal fun attach(context: Context) {
++        appContext = context.applicationContext
++    }
++
++    /** Opens [packageName]: the app playing opens on its own player screen (its session's page). */
++    fun open(packageName: String) {
++        val context = appContext ?: return
++        val opened = NowPlaying.open(context, packageName) { launcherApps(context).launch(packageName) }
++        if (!opened) Toast.makeText(context, R.string.launcher_app_open_failed, Toast.LENGTH_SHORT).show()
++    }
++}
++
++/** Menu & Features → Pages: pinned apps, by name, and unpinning. */
++class PinnedPages(val pinned: List<String>, private val names: Map<String, String>, private val repo: InstalledAppsRepository) {
++    fun name(id: String): String = LauncherMenuOrder.packageOf(id).let { names[it] ?: it }
++    fun unpin(id: String) = repo.setPinned(LauncherMenuOrder.packageOf(id), false)
++}
++
++@Composable
++fun rememberPinnedPages(): PinnedPages {
++    val context = LocalContext.current
++    val repo = remember { launcherApps(context) }
++    val pinned by repo.pinned.collectAsState()
++    val labels by repo.labels.collectAsState()
++    val names by produceState(initialValue = emptyMap<String, String>(), pinned, labels) {
++        value = pinned.associateWith { pkg -> repo.menuApp(pkg)?.label ?: pkg }
++    }
++    return remember(pinned, names) { PinnedPages(pinned, names, repo) }
++}
++
++/** Menu & Features → Now Playing. */
++@Composable
++fun NowPlayingSettingsGroup() {
++    val context = LocalContext.current
++    val inMenu by remember { LauncherNowPlayingSettings.playingAppInMenu(context) }.collectAsState()
++    val card by remember { LauncherNowPlayingSettings.cardOnHome(context) }.collectAsState()
++    SettingsGroupCard(title = "Now Playing") {
++        SettingsToggleRow(
++            title = "Playing App Shows in the Menu",
++            subtitle = "If an app is playing audio in the background, it appears in the side menu and disappears when it isn't active.",
++            checked = inMenu,
++            onToggle = { LauncherNowPlayingSettings.setPlayingAppInMenu(context, !inMenu) }
++        )
++        SettingsToggleRow(
++            title = "Now Playing on Home",
++            subtitle = "What's playing, with play/pause and next, in Home's top bar beside Notifications.",
++            checked = card,
++            onToggle = { LauncherNowPlayingSettings.setCardOnHome(context, !card) }
++        )
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/launcher/LauncherNavEffects.kt b/app/src/main/java/com/nuvio/tv/launcher/LauncherNavEffects.kt
+new file mode 100644
+index 000000000..65c74e810
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/launcher/LauncherNavEffects.kt
+@@ -0,0 +1,107 @@
++package com.nuvio.tv.launcher
++
++import android.widget.Toast
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.remember
++import androidx.compose.ui.platform.LocalContext
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.navigation.NavHostController
++import com.nuvio.tv.R
++import com.nuvio.tv.core.media.NowPlaying
++import com.nuvio.tv.music.MusicPlayer
++import com.nuvio.tv.ui.navigation.Screen
++import com.nuvio.tv.youtube.OneTubeBackground
++import com.nuvio.tv.youtube.YouTubeProgress
++import dagger.hilt.android.EntryPointAccessors
++
++/**
++ * Launcher: the navigation the Now playing card and OneTube's background audio need, in one place so the nav host only
++ * calls this. Runs for as long as the nav host is on screen.
++ */
++@Composable
++fun LauncherNavEffects(navController: NavHostController) {
++    val context = LocalContext.current
++
++    // Which screen is showing (OneTubeBackground checks whether another video took the player's place).
++    LaunchedEffect(navController) {
++        navController.currentBackStackEntryFlow.collect { OneTubeBackground.currentRoute = it.destination.route }
++    }
++
++    // Whether Nuvio is on screen: closing the app never starts OneTube's audio.
++    val lifecycle = LocalLifecycleOwner.current.lifecycle
++    DisposableEffect(lifecycle) {
++        val observer = LifecycleEventObserver { _, event ->
++            when (event) {
++                Lifecycle.Event.ON_START -> OneTubeBackground.appVisible = true
++                Lifecycle.Event.ON_STOP -> OneTubeBackground.appVisible = false
++                else -> Unit
++            }
++        }
++        lifecycle.addObserver(observer)
++        onDispose { lifecycle.removeObserver(observer) }
++    }
++
++    // Live TV going full screen takes over from a OneTube video carried on as audio (films and shows do the same
++    // from the player screen, OneTubeBackgroundPlayerHooks).
++    LaunchedEffect(Unit) {
++        com.nuvio.tv.livetv.ui.LiveTvFullscreen.active.collect { if (it) OneTubeBackground.stop() }
++    }
++
++    // OK on the card for Nuvio's own Music: its page.
++    LaunchedEffect(navController) {
++        NowPlaying.navRequests.collect { route -> navController.openMenuPage(route) }
++    }
++
++    // A OneTube video carried on as audio, opened again (OK on the card, or OneTube in the side menu). The audio kept
++    // OneTube's resume point up to date, and the player lines the video up with it when it starts.
++    val extractor = remember {
++        runCatching {
++            EntryPointAccessors.fromApplication(
++                context.applicationContext,
++                com.nuvio.tv.youtube.YouTubePlaybackEntryPoint::class.java
++            ).youTubeExtractor()
++        }.getOrNull()
++    }
++    LaunchedEffect(navController) {
++        OneTubeBackground.reopenRequests.collect { req ->
++            // From the side menu: the OneTube page first, so Back from the video goes there.
++            if (req.fromOneTube) navController.openMenuPage(Screen.YouTube.route)
++            val url = extractor?.let {
++                runCatching { it.extractSingleUrl("https://www.youtube.com/watch?v=${req.videoId}") }
++                    .getOrNull()?.takeIf { u -> u.isNotBlank() }
++            }
++            if (url == null) {
++                Toast.makeText(context, R.string.youtube_continue_unavailable, Toast.LENGTH_SHORT).show()
++                return@collect
++            }
++            val song = MusicPlayer.state.value.song?.takeIf { it.videoId == req.videoId }
++            navController.navigate(
++                Screen.Player.createRoute(
++                    streamUrl = url,
++                    title = song?.title?.takeIf { it.isNotBlank() } ?: "OneTube",
++                    contentId = YouTubeProgress.ID_PREFIX + req.videoId,
++                    contentType = "youtube",
++                    contentName = song?.title,
++                    poster = song?.thumbnailUrl,
++                    videoId = req.videoId,
++                    addonName = "OneTube",
++                    returnToHomeOnBack = !req.fromOneTube,
++                    startFromBeginning = false
++                )
++            )
++        }
++    }
++}
++
++/** Opens a side-menu page the way the menu does. */
++private fun NavHostController.openMenuPage(route: String) {
++    navigate(route) {
++        popUpTo(graph.startDestinationId) { saveState = true }
++        launchSingleTop = true
++        restoreState = true
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/music/MusicPlayer.kt b/app/src/main/java/com/nuvio/tv/music/MusicPlayer.kt
+index eb3ff056b..8efea2331 100644
+--- a/app/src/main/java/com/nuvio/tv/music/MusicPlayer.kt
++++ b/app/src/main/java/com/nuvio/tv/music/MusicPlayer.kt
+@@ -243,6 +243,20 @@ object MusicPlayer {
+         playCurrent()
+     }
+ 
++    /**
++     * Launcher: plays [song] alone, from [positionMs]. Used for a OneTube video carried on as audio
++     * (OneTubeBackground); like any new track, it becomes the queue.
++     */
++    fun playFrom(song: Song, positionMs: Long) {
++        if (player == null) appContext?.let { init(it) }
++        if (song.videoId.isBlank()) return
++        originalQueue = listOf(song)
++        _state.update { it.copy(queue = listOf(song), index = 0, error = null) }
++        resumeVideoId = song.videoId
++        resumePositionMs = positionMs.coerceAtLeast(0L)
++        playCurrent()
++    }
++
+     fun toggle() {
+         if (player == null) appContext?.let { init(it) }
+         val p = player ?: return
+@@ -275,6 +289,8 @@ object MusicPlayer {
+      */
+     fun onLeaveMusicScreen() {
+         if (MusicSettings.keepPlayingWhileBrowsing.value) return
++        // Launcher: a OneTube video carried on as audio has its own setting (OneTube → background).
++        if (com.nuvio.tv.youtube.OneTubeBackground.owns(_state.value.song)) return
+         if (_state.value.isPlaying || _state.value.isBuffering) pause()
+     }
+ 
+@@ -286,6 +302,13 @@ object MusicPlayer {
+     fun next(auto: Boolean = false) {
+         val current = _state.value
+         if (current.queue.isEmpty()) return
++        // Launcher: a OneTube video carried on as audio ends like the video would: no repeat, no music radio after it.
++        if (auto && com.nuvio.tv.youtube.OneTubeBackground.owns(current.song)) {
++            player?.pause()
++            _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
++            com.nuvio.tv.youtube.OneTubeBackground.onAudioEnded()
++            return
++        }
+         // Repeat-one only applies when the track ends on its own; pressing Next still moves on.
+         if (auto && current.repeatMode == RepeatMode.ONE) {
+             resetListenTracking()
+@@ -688,12 +711,12 @@ object MusicPlayer {
+                 currentHeaders = MusicWebDav.headersFor(localUri)
+                 appContext?.let { MusicPlaybackService.start(it) }
+                 p.setMediaItem(song.toMediaItem(localUri))
+-                p.prepare()
+                 applyResumePosition(p, song)
++                p.prepare()
+                 if (paused) p.playWhenReady = false else {
+                     p.play()
+                     startFadeIn()
+-                    MusicLibrary.recordPlayed(song)
++                    if (!com.nuvio.tv.youtube.OneTubeBackground.owns(song)) MusicLibrary.recordPlayed(song)
+                 }
+                 _state.update {
+                     it.copy(isBuffering = false, playbackSource = sourceLabel(song))
+@@ -707,12 +730,12 @@ object MusicPlayer {
+                 currentHeaders = emptyMap()
+                 appContext?.let { MusicPlaybackService.start(it) }
+                 p.setMediaItem(downloaded)
+-                p.prepare()
+                 applyResumePosition(p, song)
++                p.prepare()
+                 if (paused) p.playWhenReady = false else {
+                     p.play()
+                     startFadeIn()
+-                    MusicLibrary.recordPlayed(song)
++                    if (!com.nuvio.tv.youtube.OneTubeBackground.owns(song)) MusicLibrary.recordPlayed(song)
+                 }
+                 _state.update {
+                     it.copy(isBuffering = false, playbackSource = "Download")
+@@ -726,12 +749,12 @@ object MusicPlayer {
+                     currentHeaders = stream.headers
+                     appContext?.let { MusicPlaybackService.start(it) }
+                     p.setMediaItem(song.toMediaItem(stream.url, stream.mimeType))
+-                    p.prepare()
+                     applyResumePosition(p, song)
++                    p.prepare()
+                     if (paused) p.playWhenReady = false else {
+                         p.play()
+                         startFadeIn()
+-                        MusicLibrary.recordPlayed(song)
++                        if (!com.nuvio.tv.youtube.OneTubeBackground.owns(song)) MusicLibrary.recordPlayed(song)
+                     }
+                     _state.update {
+                         it.copy(isBuffering = false, playbackSource = sourceLabel(song, stream))
+@@ -818,7 +841,8 @@ object MusicPlayer {
+         fadeJob?.cancel()
+         fadeOutStarted = false
+         val p = player ?: return
+-        val seconds = MusicSettings.fadeSeconds.value
++        // Launcher: a OneTube video carried on as audio picks up mid-sentence: no fade.
++        val seconds = if (com.nuvio.tv.youtube.OneTubeBackground.owns(_state.value.song)) 0 else MusicSettings.fadeSeconds.value
+         if (seconds <= 0) {
+             p.volume = 1f
+             return
+@@ -968,6 +992,7 @@ object MusicPlayer {
+         resumePositionMs = resumeAt
+     }
+ 
++    // Launcher: called before prepare(), so loading starts at the resume point and nothing from the start plays first.
+     private fun applyResumePosition(p: ExoPlayer, song: Song) {
+         val id = resumeVideoId ?: return
+         if (id != song.videoId) return
+@@ -977,6 +1002,9 @@ object MusicPlayer {
+         if (position > 0L) runCatching { p.seekTo(position) }
+     }
+ 
++    /** Launcher: where the track is right now, to the millisecond (the state's position ticks less often). */
++    fun currentPositionMs(): Long = player?.currentPosition ?: _state.value.positionMs
++
+     /**
+      * Hardware and Bluetooth Next/Previous become player commands. The player holds one item
+      * at a time, so the default commands have nothing to move through; route them to our queue.
+diff --git a/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppActionsDialog.kt b/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppActionsDialog.kt
+index 81b933fe9..29f83ca99 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppActionsDialog.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppActionsDialog.kt
+@@ -53,6 +53,8 @@ fun InstalledAppActionsDialog(
+     onSetHidden: ((Boolean) -> Unit)? = null,
+     /** When given, a button hides this app from the Apps page (or shows it there again). It stays in the gear panel's Apps. */
+     onSetHiddenOnPage: ((Boolean) -> Unit)? = null,
++    /** When given, a button pins this app to the side menu (or unpins it). */
++    onSetPinned: ((Boolean) -> Unit)? = null,
+     onDismiss: () -> Unit,
+     /** Home was pressed: close this and whatever opened it. */
+     onHome: () -> Unit = onDismiss
+@@ -68,7 +70,7 @@ fun InstalledAppActionsDialog(
+     // The app's own menu look (NuvioDialog, like a poster's options). It also ignores the select key
+     // that is still down from the long-press, so letting go doesn't pick the first option.
+     NuvioDialog(onDismiss = onDismiss, title = app.label, width = 420.dp) {
+-        // Up to eight buttons: more than fits under the title on a TV, so the list takes what room the dialog has
++        // Up to nine buttons: more than fits under the title on a TV, so the list takes what room the dialog has
+         // and scrolls (focus carries it) instead of cutting the last buttons off.
+         Column(
+             modifier = Modifier
+@@ -102,6 +104,12 @@ fun InstalledAppActionsDialog(
+                     onClick = { onDismiss(); onSetHiddenOnPage(!app.hiddenOnPage) }
+                 )
+             }
++            if (onSetPinned != null) {
++                AppMenuButton(
++                    stringResource(if (app.pinned) R.string.app_action_unpin_from_menu else R.string.app_action_pin_to_menu),
++                    onClick = { onDismiss(); onSetPinned(!app.pinned) }
++                )
++            }
+             AppMenuButton(stringResource(R.string.app_action_info), onClick = { onDismiss(); onAppInfo() })
+             AppMenuButton(stringResource(R.string.self_setup_close), onClick = onDismiss)
+         }
+diff --git a/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppsHomeRow.kt b/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppsHomeRow.kt
+index 95ebd0572..fc575560a 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppsHomeRow.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/components/InstalledAppsHomeRow.kt
+@@ -121,6 +121,7 @@ fun InstalledAppsHomeRow(
+             iconChooser = viewModel.iconChooser(app),
+             onSetHidden = { viewModel.setHidden(app, it) },
+             onSetHiddenOnPage = { viewModel.setHiddenOnPage(app, it) },
++            onSetPinned = { viewModel.setPinned(app, it) },
+             onDismiss = { actionsFor = null }
+         )
+     }
+diff --git a/app/src/main/java/com/nuvio/tv/ui/components/SidebarAppIcon.kt b/app/src/main/java/com/nuvio/tv/ui/components/SidebarAppIcon.kt
+new file mode 100644
+index 000000000..3fb50a1ff
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/ui/components/SidebarAppIcon.kt
+@@ -0,0 +1,53 @@
++package com.nuvio.tv.ui.components
++
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.ColorFilter
++import androidx.compose.ui.graphics.ColorMatrix
++import androidx.compose.ui.graphics.ImageBitmap
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++
++/**
++ * Launcher: an app's logo in the side menu (a pinned app, or the app playing). A one-colour [glyph] is tinted exactly
++ * like the menu's own icons. Any other logo is shown grey, shaded with the same [tint], and in its own colours while
++ * focused ([fullColor]).
++ */
++@Composable
++fun SidebarAppIcon(
++    bitmap: ImageBitmap?,
++    glyph: Boolean,
++    tint: Color,
++    fullColor: Boolean,
++    modifier: Modifier = Modifier
++) {
++    if (bitmap == null) {
++        // Still loading (or the app is gone): a soft dot where the icon goes.
++        Box(modifier.background(tint.copy(alpha = 0.35f), CircleShape))
++        return
++    }
++    val filter = remember(tint, fullColor, glyph) {
++        if (glyph) ColorFilter.tint(tint)
++        else if (fullColor) null
++        else ColorFilter.colorMatrix(
++            ColorMatrix().apply {
++                setToSaturation(0f)
++                timesAssign(ColorMatrix().apply { setToScale(tint.red, tint.green, tint.blue, tint.alpha) })
++            }
++        )
++    }
++    Image(bitmap = bitmap, contentDescription = null, colorFilter = filter, modifier = modifier)
++}
++
++/** Launcher: the small dot on a menu app that is playing right now. */
++@Composable
++fun SidebarPlayingDot(color: Color, modifier: Modifier = Modifier, size: Dp = 9.dp) {
++    Box(modifier.size(size).background(color, CircleShape))
++}
+diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+index 43240883f..11a1be057 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+@@ -231,9 +231,11 @@ private fun PlaybackNavHost(
+     // full-screen video. Both checks are cheap and idempotent.
+     val musicRouteEntry by navController.currentBackStackEntryAsState()
+     val musicRoute = musicRouteEntry?.destination?.route
++    com.nuvio.tv.launcher.LauncherNavEffects(navController) // Launcher: Now playing and OneTube background audio.
+     androidx.compose.runtime.LaunchedEffect(musicRoute) {
+         if (musicRoute == Screen.Player.route) {
+-            com.nuvio.tv.music.MusicPlayer.pauseForVideo()
++            // Launcher: OneTube audio carried on keeps sounding until the video plays (OneTubeBackgroundPlayerHooks).
++            if (!com.nuvio.tv.youtube.OneTubeBackground.isCarrying) com.nuvio.tv.music.MusicPlayer.pauseForVideo()
+         }
+     }
+     val liveTvFullscreenForMusic by com.nuvio.tv.livetv.ui.LiveTvFullscreen.active.collectAsState()
+@@ -1402,6 +1404,8 @@ private fun PlaybackNavHost(
+                     ytPlayerVm.stopChat()
+                 }
+             }
++            // Launcher: OneTube keeps playing as audio when you leave a video (Settings → OneTube).
++            com.nuvio.tv.youtube.OneTubeBackgroundPlayerHooks(backStackEntry.arguments, upNextVideoId, upNextPlayerVm) { ytState.info }
+ 
+             PlayerScreen(
+                 previewKeyHook = hook@{ e ->
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/apps/AppsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/apps/AppsScreen.kt
+index a2d53e5e3..e34d71090 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/apps/AppsScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/apps/AppsScreen.kt
+@@ -171,6 +171,7 @@ fun AppsScreen(viewModel: InstalledAppsViewModel = hiltViewModel()) {
+             iconChooser = viewModel.iconChooser(app),
+             onSetHidden = { viewModel.setHidden(app, it) },
+             onSetHiddenOnPage = { viewModel.setHiddenOnPage(app, it); if (it) refocus++ },
++            onSetPinned = { viewModel.setPinned(app, it) },
+             onDismiss = { actionsFor = null }
+         )
+     }
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeNowPlayingCard.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeNowPlayingCard.kt
+new file mode 100644
+index 000000000..f43897ae5
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeNowPlayingCard.kt
+@@ -0,0 +1,174 @@
++package com.nuvio.tv.ui.screens.home
++
++import android.content.Context
++import android.content.Intent
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.border
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.filled.MusicNote
++import androidx.compose.material.icons.filled.Pause
++import androidx.compose.material.icons.filled.PlayArrow
++import androidx.compose.material.icons.filled.SkipNext
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.graphics.RectangleShape
++import androidx.compose.ui.focus.onFocusChanged
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.tv.material3.ClickableSurfaceDefaults
++import androidx.tv.material3.Icon
++import androidx.tv.material3.Surface
++import androidx.tv.material3.Text
++import com.nuvio.tv.R
++import com.nuvio.tv.core.media.NowPlaying
++import com.nuvio.tv.core.media.NowPlayingInfo
++import com.nuvio.tv.ui.theme.NuvioTheme
++
++/**
++ * Launcher: the stock Android TV home's "Now playing" card, in Home's top bar beside Notifications: what is playing in
++ * the background (another app such as Spotify, Nuvio's own Music, or a OneTube video carried on as audio). One card:
++ * the song (OK opens the app on its player; Music: its page; OneTube: the video again), play/pause, and next.
++ */
++@Composable
++fun HomeNowPlayingCard(modifier: Modifier = Modifier) {
++    val context = LocalContext.current
++    // Can be switched off in Settings → Menu & Features → Now Playing.
++    val cardOn by remember { com.nuvio.tv.launcher.LauncherNowPlayingSettings.cardOnHome(context) }.collectAsStateWithLifecycle()
++    val info by NowPlaying.current.collectAsStateWithLifecycle()
++    val now = info?.takeIf { cardOn } ?: return
++    // One card with three parts, each focusable on its own: the song (opens the app), play/pause and next. The
++    // card's outline lights up while any part has focus, like the top bar's other buttons.
++    var cardFocused by remember { mutableStateOf(false) }
++    val shape = RoundedCornerShape(10.dp)
++    Row(
++        modifier = modifier
++            .height(36.dp)
++            .clip(shape)
++            .background(Color.Black.copy(alpha = 0.35f))
++            .border(
++                if (cardFocused) BorderStroke(2.dp, NuvioTheme.colors.FocusRing) else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
++                shape
++            )
++            .onFocusChanged { cardFocused = it.hasFocus },
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        CardPart(onClick = { openPlayingApp(context, now) }) {
++            Row(
++                modifier = Modifier.fillMaxHeight().padding(start = 4.dp, end = 12.dp),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.spacedBy(8.dp)
++            ) {
++                Box(
++                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.10f)),
++                    contentAlignment = Alignment.Center
++                ) {
++                    val art = now.art
++                    if (art != null) {
++                        Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
++                    } else if (now.artUrl != null) {
++                        coil3.compose.AsyncImage(model = now.artUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
++                    } else {
++                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
++                    }
++                }
++                Column(modifier = Modifier.widthIn(max = 220.dp)) {
++                    Text(
++                        text = now.title,
++                        color = Color.White,
++                        fontSize = 12.sp,
++                        lineHeight = 14.sp,
++                        fontWeight = FontWeight.SemiBold,
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis
++                    )
++                    Text(
++                        text = now.subtitle.ifBlank { now.appLabel },
++                        color = Color.White.copy(alpha = 0.7f),
++                        fontSize = 11.sp,
++                        lineHeight = 13.sp,
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis
++                    )
++                }
++            }
++        }
++        PartDivider()
++        CardPart(onClick = NowPlaying::playPause, square = true) {
++            Icon(
++                if (now.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
++                contentDescription = stringResource(if (now.isPlaying) R.string.now_playing_pause else R.string.now_playing_play),
++                tint = Color.White,
++                modifier = Modifier.size(20.dp)
++            )
++        }
++        if (now.canSkipNext) {
++            PartDivider()
++            CardPart(onClick = NowPlaying::skipNext, square = true) {
++                Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.now_playing_next), tint = Color.White, modifier = Modifier.size(20.dp))
++            }
++        }
++    }
++}
++
++/** One focusable part of the card: no box of its own, just the focus colour behind it while focused. */
++@Composable
++private fun CardPart(onClick: () -> Unit, square: Boolean = false, content: @Composable () -> Unit) {
++    Surface(
++        onClick = onClick,
++        modifier = if (square) Modifier.size(36.dp) else Modifier.fillMaxHeight(),
++        shape = ClickableSurfaceDefaults.shape(RectangleShape),
++        colors = ClickableSurfaceDefaults.colors(
++            containerColor = Color.Transparent,
++            focusedContainerColor = NuvioTheme.colors.FocusBackground,
++            pressedContainerColor = NuvioTheme.colors.FocusBackground
++        ),
++        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)
++    ) {
++        Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { content() }
++    }
++}
++
++@Composable
++private fun PartDivider() {
++    Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp).background(Color.White.copy(alpha = 0.12f)))
++}
++
++private fun openPlayingApp(context: Context, now: NowPlayingInfo) {
++    // Nuvio's own Music opens its page; a OneTube video opens again where the sound got to.
++    if (now.source != com.nuvio.tv.core.media.NowPlayingSource.EXTERNAL) {
++        NowPlaying.openInApp(now)
++        return
++    }
++    NowPlaying.open(context, now.packageName) {
++        val pm = context.packageManager
++        val intent = pm.getLeanbackLaunchIntentForPackage(now.packageName) ?: pm.getLaunchIntentForPackage(now.packageName)
++        intent != null && runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeSettingsDrawer.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeSettingsDrawer.kt
+index 67f528b05..902e35815 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeSettingsDrawer.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeSettingsDrawer.kt
+@@ -191,6 +191,7 @@ fun HomeSettingsDrawer(
+                 iconChooser = appsViewModel.iconChooser(app),
+                 onSetHidden = { appsViewModel.setHidden(app, it) },
+                 onSetHiddenOnPage = { appsViewModel.setHiddenOnPage(app, it) },
++                onSetPinned = { appsViewModel.setPinned(app, it) },
+                 onDismiss = { actionsFor = null },
+                 onHome = onDismiss
+             )
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeTopBarHeader.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeTopBarHeader.kt
+index 151b9cb1f..a9040a887 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeTopBarHeader.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeTopBarHeader.kt
+@@ -146,6 +146,8 @@ fun HomeTopBarHeader(
+         verticalAlignment = Alignment.CenterVertically,
+         horizontalArrangement = Arrangement.spacedBy(14.dp)
+     ) {
++        // Launcher: what Spotify (or any other app) is playing, like the stock home's Now playing card.
++        HomeNowPlayingCard()
+         HomeVpnChip()
+         // Downloads Button
+         if (onDownloadsClick != null) {
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernAppsRow.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernAppsRow.kt
+index b0d5cc2db..4707d8591 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernAppsRow.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernAppsRow.kt
+@@ -92,6 +92,7 @@ internal fun rememberModernAppsRow(row: HeroCarouselRow): ModernAppsRowState {
+             iconChooser = appsViewModel.iconChooser(app),
+             onSetHidden = { appsViewModel.setHidden(app, it) },
+             onSetHiddenOnPage = { appsViewModel.setHiddenOnPage(app, it) },
++            onSetPinned = { appsViewModel.setPinned(app, it) },
+             onDismiss = { contextMenuApp.value = null }
+         )
+     }
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SideMenuSettingsContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SideMenuSettingsContent.kt
+index ea551cb47..8638fad15 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SideMenuSettingsContent.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SideMenuSettingsContent.kt
+@@ -74,7 +74,8 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
+     fun update(t: (LiveTvSettings) -> LiveTvSettings) = scope.launch { prefs.updateSettings(t) }
+     var dialog by remember { mutableStateOf<String?>(null) }
+ 
+-    val order = SideMenuPages.order(s.sideMenuOrder)
++    val pinnedPages = com.nuvio.tv.launcher.rememberPinnedPages() // Launcher: pinned apps sit among the pages.
++    val order = com.nuvio.tv.launcher.LauncherMenuOrder.orderWithApps(s.sideMenuOrder, pinnedPages.pinned)
+     val hidden = SideMenuPages.hidden(s.sideMenuHidden)
+     val startRoute = com.nuvio.tv.livetv.startup.StartPage.routeFor(s, sportsSettings.showInSidebar)
+     fun move(id: String, by: Int) {
+@@ -92,7 +93,9 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
+     }
+ 
+     // What each page's row says and does.
+-    fun rowFor(id: String): PageRow = when (id) {
++    fun rowFor(id: String): PageRow = if (com.nuvio.tv.launcher.LauncherMenuOrder.isApp(id)) {
++        PageRow(pinnedPages.name(id), "Pinned app. OK unpins it.", true) { pinnedPages.unpin(id) }
++    } else when (id) {
+         SideMenuPages.HOME -> {
+             val off = id in hidden && startRoute != null
+             PageRow("Home", if (startRoute == null) "Continue Watching, new-episode cards and your rows. To take Home off the menu, open the app on another page first (above)."
+@@ -199,7 +202,7 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
+                 }
+             }
+             item(key = "pages") {
+-                SettingsGroupCard(title = "Pages", subtitle = "OK turns a page on or off. The arrows move it up or down the menu. Settings stays at the bottom when it's on the menu.") {
++                SettingsGroupCard(title = "Pages", subtitle = "OK turns a page on or off. The arrows move it up or down the menu. Settings stays at the bottom when it's on the menu. Apps you pin (hold OK on an app → Pin to side menu) show up here too.") {
+                     order.forEachIndexed { index, id ->
+                         val r = rowFor(id)
+                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -232,6 +235,7 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
+                     )
+                 }
+             }
++            item(key = "now_playing") { com.nuvio.tv.launcher.NowPlayingSettingsGroup() } // Launcher
+             item(key = "look") {
+                 SettingsGroupCard(title = "How the Menu Looks") {
+                     SettingsToggleRow(
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/YouTubeSettingsContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/YouTubeSettingsContent.kt
+index 781390bed..146d24d80 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/YouTubeSettingsContent.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/YouTubeSettingsContent.kt
+@@ -206,6 +206,7 @@ internal fun YouTubeSettingsContent(
+                     YouTubeSettings.setAutoplayNext(context, autoplay)
+                 }
+             )
++            com.nuvio.tv.youtube.OneTubeBackgroundSettingRow() // Launcher
+             SettingsActionRow(
+                 title = "Device compatibility",
+                 subtitle = YouTubeSettings.compatibilityDescription(context, compatibility),
+diff --git a/app/src/main/java/com/nuvio/tv/youtube/OneTubeBackground.kt b/app/src/main/java/com/nuvio/tv/youtube/OneTubeBackground.kt
+new file mode 100644
+index 000000000..508375ab1
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/youtube/OneTubeBackground.kt
+@@ -0,0 +1,312 @@
++package com.nuvio.tv.youtube
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import com.music.bitchord.data.model.Song
++import com.nuvio.tv.music.MusicPlayer
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharedFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asSharedFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.setValue
++
++/**
++ * Launcher: a OneTube video carries on as audio when you leave it (Settings → OneTube → Keep playing in the
++ * background). The video player only lives while its screen is open, so the sound is handed to Music's background
++ * player (MusicPlayer), at the same moment. Opening the video again starts it where the audio got to, and the audio
++ * stops once the video is playing.
++ *
++ * Everything here runs on the main thread.
++ */
++object OneTubeBackground {
++    private const val TAG = "OneTubeBackground"
++    /** After the player screen goes: long enough to see whether another video took its place (up next, a new pick). */
++    private const val SETTLE_MS = 400L
++    /** Not worth carrying on this close to the end. */
++    private const val END_MARGIN_MS = 5_000L
++    /** Paused this long, the video is let go: the audio stops and Now playing no longer shows it. */
++    private const val IDLE_MS = 10 * 60 * 1000L
++
++    /** What the player was showing, kept up to date while it plays. */
++    data class Snapshot(
++        val videoId: String,
++        val title: String,
++        val channel: String?,
++        val poster: String?,
++        val positionMs: Long,
++        val durationMs: Long,
++        val playing: Boolean,
++        val live: Boolean,
++        /** When [positionMs] was read (elapsedRealtime). The player reports its position every half second or so. */
++        val atMs: Long = android.os.SystemClock.elapsedRealtime()
++    )
++
++    private val main = Handler(Looper.getMainLooper())
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++    private var syncJob: Job? = null
++    private var idleJob: Job? = null
++    private var appContext: Context? = null
++
++    /** The route on screen now, set by the nav host. */
++    @Volatile var currentRoute: String? = null
++
++    /** Nuvio is on screen (MainActivity's onStart / onStop): closing the app never starts the audio. */
++    @Volatile var appVisible: Boolean = true
++
++    private val _videoId = MutableStateFlow<String?>(null)
++    /** The OneTube video playing as audio right now, or null. */
++    val videoId: StateFlow<String?> = _videoId.asStateFlow()
++
++    /** A video to open in the player again. [fromOneTube]: chosen from OneTube in the side menu (Back returns there). */
++    data class Reopen(val videoId: String, val fromOneTube: Boolean)
++
++    private val _reopen = MutableSharedFlow<Reopen>(extraBufferCapacity = 1)
++    /** Videos to open in the player again (OK on the Now playing card, or OneTube in the side menu). */
++    val reopenRequests: SharedFlow<Reopen> = _reopen.asSharedFlow()
++
++    private const val PREFS = "onetube_background"
++    private const val KEY_ENABLED = "keep_playing"
++
++    /** Settings → OneTube → Keep playing in the background (off by default). */
++    fun enabled(context: Context): Boolean =
++        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
++
++    fun setEnabled(context: Context, on: Boolean) {
++        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
++    }
++
++    /** True while [song] is a OneTube video carried on as audio (Music leaves it alone then). */
++    fun owns(song: Song?): Boolean = song != null && song.videoId == _videoId.value
++
++    /** The OneTube player screen has gone. Carries the video on as audio when that's switched on. */
++    fun onPlayerLeft(context: Context, last: Snapshot?) {
++        last ?: return
++        // Where the video actually stopped: its last reported position plus the time since (it was playing until
++        // now), so the sound neither repeats nor skips what was just heard.
++        val since = (android.os.SystemClock.elapsedRealtime() - last.atMs).coerceIn(0L, 2_000L)
++        val stoppedAt = last.copy(
++            positionMs = (last.positionMs + if (last.playing) since else 0L)
++                .let { if (last.durationMs > 0) it.coerceAtMost(last.durationMs) else it }
++        )
++        startAfterLeaving(context, stoppedAt)
++    }
++
++    private fun startAfterLeaving(context: Context, last: Snapshot) {
++        val app = context.applicationContext
++        if (!enabled(app)) return
++        if (last.live || !last.playing) return
++        if (last.durationMs > 0 && last.positionMs >= last.durationMs - END_MARGIN_MS) return
++        main.postDelayed({
++            // Another video (up next, previous, a related pick) took its place, or the app is closing: nothing to carry on.
++            if (currentRoute?.startsWith("player") == true || !appVisible) return@postDelayed
++            start(app, last)
++        }, SETTLE_MS)
++    }
++
++    private var current: Snapshot? = null
++
++    private fun start(context: Context, s: Snapshot) {
++        current = s
++        Log.i(TAG, "carrying on ${s.videoId} as audio from ${s.positionMs / 1000}s")
++        appContext = context
++        MusicPlayer.init(context)
++        _videoId.value = s.videoId
++        val song = Song(
++            videoId = s.videoId,
++            title = s.title,
++            artist = s.channel.orEmpty(),
++            thumbnailUrl = s.poster?.takeIf { it.isNotBlank() } ?: "https://i.ytimg.com/vi/${s.videoId}/hqdefault.jpg",
++            isVideo = true
++        )
++        MusicPlayer.playFrom(song, s.positionMs)
++        followProgress(context, s)
++    }
++
++    /**
++     * Keeps OneTube's own resume point (and your YouTube history) at the audio's position, so the video opens where
++     * the audio got to. Stops following once Music moves on to something else.
++     */
++    private fun followProgress(context: Context, s: Snapshot) {
++        syncJob?.cancel()
++        syncJob = scope.launch {
++            var lastSaved = -1L
++            var seen = false
++            MusicPlayer.state.collect { state ->
++                val ours = state.song?.videoId == s.videoId && _videoId.value == s.videoId
++                if (ours) seen = true
++                // Until Music has picked the track up, the state still shows what it had before.
++                if (!ours) {
++                    if (seen) {
++                        // Music moved on to something else (a song picked in Music): that is what shows now.
++                        if (_videoId.value == s.videoId) _videoId.value = null
++                        idleJob?.cancel()
++                        idleJob = null
++                        syncJob?.cancel()
++                    }
++                    return@collect
++                }
++                // Left paused for a long while: let it go.
++                if (state.isPlaying || state.isBuffering) {
++                    idleJob?.cancel()
++                    idleJob = null
++                } else if (idleJob == null) {
++                    idleJob = scope.launch {
++                        kotlinx.coroutines.delay(IDLE_MS)
++                        Log.i(TAG, "paused for a long while; letting ${s.videoId} go")
++                        stop()
++                    }
++                }
++                val pos = state.positionMs
++                if (pos <= 0L || kotlin.math.abs(pos - lastSaved) < 1_000L) return@collect
++                lastSaved = pos
++                save(context, s, pos, state.durationMs.takeIf { it > 0 } ?: s.durationMs)
++            }
++        }
++    }
++
++    private fun save(context: Context, s: Snapshot, positionMs: Long, durationMs: Long) {
++        val contentId = YouTubeProgress.ID_PREFIX + s.videoId
++        com.nuvio.tv.livetv.record.RecordingResume.save(context, contentId, positionMs, durationMs)
++        YouTubeProgress.record(context, contentId, positionMs, durationMs, s.title, s.channel, s.poster)
++    }
++
++    /** OK on the Now playing card: open the video again, where the audio got to. */
++    fun requestReopen(videoId: String) {
++        _reopen.tryEmit(Reopen(videoId, fromOneTube = false))
++    }
++
++    /**
++     * OneTube picked in the side menu while its video plays as audio: the video opens again (over the OneTube page),
++     * instead of the page alone. False when nothing is carried on, so the menu opens the page as usual.
++     */
++    fun reopenFromMenu(): Boolean {
++        val id = _videoId.value ?: return false
++        return _reopen.tryEmit(Reopen(id, fromOneTube = true))
++    }
++
++    /**
++     * A video is playing in the player (any video): the carried-on audio stops. Its position was already saved, so
++     * the same video picks up from it.
++     */
++    fun onVideoPlaying() {
++        val id = _videoId.value ?: return
++        Log.i(TAG, "video is playing; stopping the audio")
++        // Keep the exact spot, in case this wasn't the same video and it is opened again later.
++        val s = current
++        val ctx = appContext
++        if (s != null && ctx != null && s.videoId == id) {
++            save(ctx, s, MusicPlayer.currentPositionMs(), MusicPlayer.state.value.durationMs.takeIf { it > 0 } ?: s.durationMs)
++        }
++        MusicPlayer.pause()
++        release()
++    }
++
++    /** The carried-on audio reached the end of the video: it counts as watched, as in the player. */
++    fun onAudioEnded() {
++        val s = current
++        val ctx = appContext
++        if (s != null && ctx != null && s.durationMs > 0) save(ctx, s, s.durationMs, s.durationMs)
++        release()
++    }
++
++    /**
++     * Something else takes over (a film, a show or Live TV starting), or it sat paused too long: the carried-on
++     * audio stops and Now playing lets it go. Its place in the video was already saved.
++     */
++    fun stop() {
++        if (_videoId.value == null) return
++        MusicPlayer.pause()
++        release()
++    }
++
++    private fun release() {
++        syncJob?.cancel()
++        syncJob = null
++        idleJob?.cancel()
++        idleJob = null
++        _videoId.value = null
++        com.nuvio.tv.core.media.NowPlaying.forgetInApp()
++    }
++
++    /** True while a carried-on video is sounding, so starting a player shouldn't silence it yet. */
++    val isCarrying: Boolean get() = _videoId.value != null
++}
++
++/** Settings → OneTube: the switch for [OneTubeBackground]. */
++@androidx.compose.runtime.Composable
++fun OneTubeBackgroundSettingRow() {
++    val context = androidx.compose.ui.platform.LocalContext.current
++    var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(OneTubeBackground.enabled(context)) }
++    com.nuvio.tv.ui.screens.settings.SettingsToggleRow(
++        title = "Keep playing in the background",
++        subtitle = "OneTube audio continues in the background while you navigate Nuvio.",
++        checked = on,
++        onToggle = {
++            on = !on
++            OneTubeBackground.setEnabled(context, on)
++        }
++    )
++}
++
++/**
++ * The OneTube player screen's part in [OneTubeBackground]: keeps what the player shows (read in a coroutine, so the
++ * screen doesn't recompose on every tick), hands it to the audio when the screen goes, and stops carried-on audio once
++ * a video plays (moving the same video to exactly where the audio is first, so nothing is heard twice). If the video
++ * never starts, the audio stops after a while anyway rather than playing over the player.
++ */
++@androidx.compose.runtime.Composable
++fun OneTubeBackgroundPlayerHooks(
++    arguments: android.os.Bundle?,
++    videoId: String?,
++    player: com.nuvio.tv.ui.screens.player.PlayerViewModel,
++    info: () -> YtVideoInfo?
++) {
++    val context = androidx.compose.ui.platform.LocalContext.current
++    val snapshot = androidx.compose.runtime.remember(videoId) { arrayOfNulls<OneTubeBackground.Snapshot>(1) }
++    androidx.compose.runtime.LaunchedEffect(videoId) {
++        val id = videoId ?: return@LaunchedEffect
++        kotlinx.coroutines.flow.combine(player.playbackTimeline, player.uiState) { t, ui -> t to ui.isPlaying }
++            .collect { (t, playing) ->
++                if (t.duration <= 0) return@collect
++                val i = info()
++                snapshot[0] = OneTubeBackground.Snapshot(
++                    videoId = id,
++                    title = i?.title ?: arguments?.getString("title").orEmpty(),
++                    channel = i?.author,
++                    poster = arguments?.getString("poster"),
++                    positionMs = t.currentPosition,
++                    durationMs = t.duration,
++                    playing = playing,
++                    live = t.isLive || i?.isLive == true || arguments?.getString("youtubeLive") == "true"
++                )
++            }
++    }
++    androidx.compose.runtime.DisposableEffect(videoId) {
++        onDispose { if (videoId != null) OneTubeBackground.onPlayerLeft(context, snapshot[0]) }
++    }
++    androidx.compose.runtime.LaunchedEffect(Unit) {
++        player.uiState.collect { ui ->
++            if (!ui.isPlaying) return@collect
++            val carried = OneTubeBackground.videoId.value ?: return@collect
++            if (carried == videoId) {
++                val audioAt = MusicPlayer.currentPositionMs()
++                if (audioAt > 0) player.onEvent(com.nuvio.tv.ui.screens.player.PlayerEvent.OnSeekTo(audioAt))
++            }
++            OneTubeBackground.onVideoPlaying()
++        }
++    }
++    androidx.compose.runtime.LaunchedEffect(Unit) {
++        kotlinx.coroutines.delay(15_000L)
++        OneTubeBackground.onVideoPlaying()
++    }
++}
+diff --git a/app/src/main/res/values/strings_launcher.xml b/app/src/main/res/values/strings_launcher.xml
+index 1140d2b75..928ae1552 100644
+--- a/app/src/main/res/values/strings_launcher.xml
++++ b/app/src/main/res/values/strings_launcher.xml
+@@ -6,6 +6,12 @@
+ <string name="app_action_hide_from_home">Hide from Home</string>
+     
+ <string name="app_action_hide_from_page">Hide from Apps page</string>
++<string name="app_action_pin_to_menu">Pin to side menu</string>
++<string name="app_action_unpin_from_menu">Unpin from side menu</string>
++<string name="now_playing_play">Play</string>
++<string name="now_playing_pause">Pause</string>
++<string name="now_playing_next">Next</string>
++<string name="launcher_app_open_failed">That app can\'t be opened</string>
+     
+ <string name="app_action_info">App info (uninstall)</string>
+     
+-- 
+2.43.0
+
