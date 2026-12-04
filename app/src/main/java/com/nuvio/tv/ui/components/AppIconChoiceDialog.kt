@@ -56,25 +56,30 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.launch
 
 /**
- * "Change icon" for one app: follow the icon pack, use the app's own icon, pick an image from a file manager, or pick any
- * icon from an installed icon pack. From a pack's icons, the whole pack can also be made the pack for every app.
+ * "Change icon" for one app: follow the icon pack, use the app's own icon, pick an image on the TV (a grid made for the
+ * remote, with a file manager as a fallback), or pick any icon from an installed icon pack. From a pack's icons, the
+ * whole pack can also be made the pack for every app.
  */
 @Composable
 fun AppIconChoiceDialog(app: InstalledApp, chooser: AppIconChooser, onDismiss: () -> Unit) {
     var packs by remember { mutableStateOf<List<IconPackInfo>?>(null) }
     var openPack by remember { mutableStateOf<IconPackInfo?>(null) }
+    var browsingImages by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { packs = runCatching { chooser.loadPacks() }.getOrDefault(emptyList()) }
 
-    // An image of the user's own, from a file manager.
+    // An image of the user's own: from the grid of the TV's images, or a file manager.
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
+    val useImage: (android.net.Uri) -> Unit = { uri ->
+        scope.launch {
             if (chooser.chooseImage(uri)) onDismiss()
             else Toast.makeText(context, R.string.app_menu_icon_custom_failed, Toast.LENGTH_LONG).show()
         }
     }
-    val chooseImage = {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) useImage(uri)
+    }
+    val browseFiles = {
         try {
             picker.launch("image/*")
         } catch (_: ActivityNotFoundException) {
@@ -86,12 +91,14 @@ fun AppIconChoiceDialog(app: InstalledApp, chooser: AppIconChooser, onDismiss: (
     NuvioDialog(onDismiss = onDismiss, title = app.label, width = 560.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val pack = openPack
-            if (pack == null) {
+            if (browsingImages) {
+                AppIconImagePicker(onPick = useImage, onBrowseFiles = browseFiles, onBack = { browsingImages = false })
+            } else if (pack == null) {
                 PackList(
                     packs = packs,
                     onFollowPack = { chooser.choose(null); onDismiss() },
                     onSystemIcon = { chooser.choose(IconChoice.SYSTEM); onDismiss() },
-                    onChooseImage = chooseImage,
+                    onChooseImage = { browsingImages = true },
                     onOpenPack = { openPack = it },
                     onClose = onDismiss
                 )
@@ -180,7 +187,8 @@ private fun PackIcons(
             columns = GridCells.Adaptive(112.dp),
             modifier = Modifier.fillMaxWidth().height(300.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp) // room for the focus ring
         ) {
             items(loaded, key = { it.drawableName }) { entry ->
                 Surface(
@@ -190,6 +198,9 @@ private fun PackIcons(
                         containerColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f),
                         focusedContainerColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f)
                     ),
+                    // Launcher: a ring as well, so the focused icon is easy to see from the couch.
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    border = appIconTileBorder(),
                     modifier = Modifier.fillMaxWidth().height(72.dp)
                 ) {
                     Box(Modifier.fillMaxWidth().height(72.dp).padding(6.dp), contentAlignment = Alignment.Center) {
