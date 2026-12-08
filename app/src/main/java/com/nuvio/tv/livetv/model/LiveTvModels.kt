@@ -887,6 +887,8 @@ data class LiveUserState(
     val channelCaptions: Map<String, String> = emptyMap(),
     /** On Demand categories you hid ("movie:<playlist>:<category>" / "series:…"). */
     val vodHiddenCategories: Set<String> = emptySet(),
+    /** On Demand titles removed from Home (their uids). */
+    val vodHiddenHome: Set<String> = emptySet(),
     /** On Demand page: your order of the provider's groups (category uids), and your names for them. */
     val vodGroupOrder: List<String> = emptyList(),
     val vodGroupNames: Map<String, String> = emptyMap(),
@@ -1196,7 +1198,7 @@ object DeveloperTools {
  */
 object LiveTvLoadReport {
     /** Which Live TV kit this app was built from: changed with every kit, so a report shows the exact build. */
-    const val KIT_STAMP = "2026-12-01 16:15"
+    const val KIT_STAMP = "2026-12-06 20:37"
 
     /** The first line of every report: kit and app version, so it's clear which build wrote it. */
     val buildLine: String

@@ -3568,7 +3568,9 @@ private fun PlayerControlsOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+            // Live playback keeps the speed line above the controls; otherwise it sits on the bar's time line.
+            val infoUnderBar = !isLivePlayback || youtubeLive
+            if (!infoUnderBar) Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
 
             // Resolution, codec and speed: just above the controls, in bright white (item 12).
             // OneTube shows resolution and codec as badges instead, so this line keeps only speed there.
@@ -3579,7 +3581,7 @@ private fun PlayerControlsOverlay(
                 enabled = uiState.showPlaybackInfo || showYouTubeButton,
                 includeFormat = !showYouTubeButton
             )
-            playbackInfo?.let { info ->
+            playbackInfo?.takeIf { !infoUnderBar }?.let { info ->
                 Text(
                     text = info,
                     style = MaterialTheme.typography.labelMedium,
@@ -3726,7 +3728,8 @@ private fun PlayerControlsOverlay(
                             onUpKey = if (showYouTubeButton) null else onHideControls,
                             onFocused = onResetHideTimer,
                             onClick = onPlayPause,
-                            forceLive = youtubeLive
+                            forceLive = youtubeLive,
+                            infoText = playbackInfo
                         )
                     }
                 }
@@ -4222,7 +4225,9 @@ private fun PlayerControlsProgressBarHost(
     onFocused: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     /** YouTube live: show the live bar even when the player doesn't report the stream as live. */
-    forceLive: Boolean = false
+    forceLive: Boolean = false,
+    /** Speed and format text shown on the right, on the same line as the time. */
+    infoText: String? = null
 ) {
     val playbackTimeline by viewModel.playbackTimeline.collectAsState()
     val seekPreviewEnabled = rememberSeekPreviewEnabled(viewModel)
@@ -4234,6 +4239,7 @@ private fun PlayerControlsProgressBarHost(
         enabled = seekPreviewEnabled
     )
 
+    Column(modifier = Modifier.fillMaxWidth()) {
     Box(modifier = Modifier.fillMaxWidth()) {
         Column {
             ChapterTitle(chapters = chapters, positionMs = playbackTimeline.currentPosition)
@@ -4263,6 +4269,22 @@ private fun PlayerControlsProgressBarHost(
             fraction = if (playbackTimeline.duration > 0L) playbackTimeline.currentPosition.toFloat() / playbackTimeline.duration.toFloat() else 0f,
             liftDp = 36
         )
+    }
+    // The time, and the speed line, right-aligned under the bar.
+    val live = playbackTimeline.isLive || forceLive
+    val timeText = if (live) null else
+        "${formatTime(playbackTimeline.currentPosition)} / ${formatTime(playbackTimeline.duration)}"
+    val underBar = listOfNotNull(infoText?.takeIf { it.isNotBlank() }, timeText).joinToString("   ")
+    if (underBar.isNotEmpty()) {
+        Text(
+            text = underBar,
+            modifier = Modifier.fillMaxWidth().padding(top = NuvioTheme.spacing.xs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.9f),
+            textAlign = TextAlign.End,
+            maxLines = 1
+        )
+    }
     }
 }
 
