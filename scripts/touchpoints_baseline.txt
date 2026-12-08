@@ -111,7 +111,7 @@
 5 app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
 8 app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogUtils.kt
 3 app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
-112 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
+115 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 12 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
 3 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
 26 app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomePresentation.kt
