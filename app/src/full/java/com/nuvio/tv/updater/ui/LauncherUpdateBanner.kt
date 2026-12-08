@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.nuvio.tv.mobile.mobileTap
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -184,6 +185,7 @@ internal fun LauncherUpdateBanner(
 private fun BannerButton(text: String, onClick: () -> Unit, primary: Boolean = false) {
     Button(
         onClick = onClick,
+        modifier = Modifier.mobileTap(onClick), // TV buttons only take OK: a finger tap on a phone
         colors = if (primary) {
             ButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.Secondary,
