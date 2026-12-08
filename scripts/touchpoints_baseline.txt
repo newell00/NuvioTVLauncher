@@ -59,7 +59,7 @@
 95 app/src/main/java/com/nuvio/tv/livetv/sync/LiveTvDriveSync.kt
 16 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvComponents.kt
 11 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvGearPanel.kt
-46 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvGuideScreen.kt
+48 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvGuideScreen.kt
 3 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvOverlayMode.kt
 19 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvPlayerPanel.kt
 183 app/src/main/java/com/nuvio/tv/livetv/ui/LiveTvPlayerScreen.kt
