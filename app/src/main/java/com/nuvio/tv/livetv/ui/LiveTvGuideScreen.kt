@@ -1,6 +1,7 @@
 package com.nuvio.tv.livetv.ui
 
 
+import com.nuvio.tv.launcher.ignoreOkFromBefore
 import com.nuvio.tv.livetv.data.LiveTvRepository
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -1224,6 +1225,7 @@ private fun LiveTvGuideScreenBody(
             .fillMaxSize()
             .guideBackdrop(settings.guideBackdrop)
             .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+            .ignoreOkFromBefore() // Launcher: an OK held down on Sports doesn't carry into the guide
             .onFocusChanged {
                 if (it.hasFocus && !guideHasFocus) lastKeyAt = System.currentTimeMillis()
                 guideHasFocus = it.hasFocus

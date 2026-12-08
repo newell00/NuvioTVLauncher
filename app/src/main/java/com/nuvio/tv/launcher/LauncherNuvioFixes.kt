@@ -113,3 +113,18 @@ fun liveTvOnTopRow(position: Boolean?, rowKeys: List<String>): Boolean {
         else -> true
     }
 }
+
+/**
+ * Drops the rest of an OK press that began before this screen appeared. Holding OK on a game in Sports opens the
+ * Live TV guide in full screen while the button is still down; the guide then got that press's repeats (a held OK
+ * opens the channel menu) and its release (opens what's highlighted), so a menu or another screen showed in between
+ * and Back went to the wrong place.
+ */
+fun Modifier.ignoreOkFromBefore(): Modifier = androidx.compose.ui.composed {
+    val shownAt = remember { android.os.SystemClock.uptimeMillis() }
+    androidx.compose.ui.input.key.onPreviewKeyEvent { e ->
+        val k = e.nativeKeyEvent.keyCode
+        (k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
+            k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) && e.nativeKeyEvent.downTime < shownAt
+    }
+}
