@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -120,9 +123,9 @@ fun liveTvOnTopRow(position: Boolean?, rowKeys: List<String>): Boolean {
  * opens the channel menu) and its release (opens what's highlighted), so a menu or another screen showed in between
  * and Back went to the wrong place.
  */
-fun Modifier.ignoreOkFromBefore(): Modifier = androidx.compose.ui.composed {
+fun Modifier.ignoreOkFromBefore(): Modifier = composed {
     val shownAt = remember { android.os.SystemClock.uptimeMillis() }
-    androidx.compose.ui.input.key.onPreviewKeyEvent { e ->
+    Modifier.onPreviewKeyEvent { e ->
         val k = e.nativeKeyEvent.keyCode
         (k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
             k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) && e.nativeKeyEvent.downTime < shownAt
