@@ -344,6 +344,12 @@ Problems noticed while working on another item. Add a line; whoever takes it mov
 - [ ] `LiveTvPlaylistStreamingTest` (2): "disabled or unmarked stray filtering" fails everywhere; "a malformed header value" passes on its own but fails after it in the same class, so the tests share state.
 - [ ] Robolectric tests (`BadStreamLinksAutoPlayTest`, `PlaybackLinkCheckTest`, `PlaybackImageCacheTest`) need its Android jars from Maven Central; on a throttled machine they fail before running. Cache them in CI.
 
+**From a scan of Nuvio One 1.2.0-beta.5 code** (James):
+
+- [ ] Private details in info logs: SMB share hosts and paths, bad-link keys, Curio title lookups.
+- [ ] `NuvioNavHost` `onPlayDownload` launches with `CoroutineScope(Dispatchers.Main)` outside any lifecycle, so a double press opens the player twice.
+- [ ] Duplicate helpers: five byte-size formatters, three `sha1`, two `countryOf`; regexes rebuilt on every call in `AddonChannels.cleanName`, `ChannelNameTags` and `RugbyLive`.
+
 **Build** (for Step 8):
 
 - [ ] `app/src/androidTest` doesn't compile, in Nuvio One 1.2.0-beta.5.2 as well: tests for classes that aren't
