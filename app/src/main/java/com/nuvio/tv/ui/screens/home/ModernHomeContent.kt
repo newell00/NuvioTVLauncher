@@ -55,7 +55,6 @@ import kotlin.math.abs
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import androidx.compose.ui.platform.LocalConfiguration
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.MetaPreview
@@ -738,9 +737,10 @@ fun ModernHomeContent(
         )
     }
 
-    val localConfiguration = LocalConfiguration.current
-    val screenWidth = localConfiguration.screenWidthDp.dp
-    val screenHeight = localConfiguration.screenHeightDp.dp
+    // The whole screen at any interface size, so the full-screen hero picture and fade reach the bottom like the trailer.
+    val screenDp = com.nuvio.tv.ui.scale.rememberScreenDpSize()
+    val screenWidth = screenDp.width
+    val screenHeight = screenDp.height
 
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background

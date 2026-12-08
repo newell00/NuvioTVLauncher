@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.nuvio.tv.domain.model.SectionScale
 
 /**
@@ -45,5 +46,19 @@ fun SectionScaleHost(
     }
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         content()
+    }
+}
+
+/**
+ * The real screen size in this page's dp. Below 100% a section draws at a smaller density, so
+ * `screenWidthDp`/`screenHeightDp` would cover only part of the screen.
+ */
+@Composable
+fun rememberScreenDpSize(): androidx.compose.ui.unit.DpSize {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val density = LocalDensity.current.density
+    return remember(config.screenWidthDp, config.screenHeightDp, config.densityDpi, density) {
+        val f = config.densityDpi / 160f / density
+        androidx.compose.ui.unit.DpSize((config.screenWidthDp * f).dp, (config.screenHeightDp * f).dp)
     }
 }
