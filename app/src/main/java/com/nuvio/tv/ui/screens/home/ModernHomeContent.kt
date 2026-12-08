@@ -78,7 +78,6 @@ import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
@@ -766,9 +765,9 @@ fun ModernHomeContent(
         )
     }
 
-    val localConfiguration = LocalConfiguration.current
-    val screenWidth = localConfiguration.screenWidthDp.dp
-    val screenHeight = localConfiguration.screenHeightDp.dp
+    val screenDp = com.nuvio.tv.launcher.rememberScreenDpSize() // Launcher: the whole screen at any interface size
+    val screenWidth = screenDp.width
+    val screenHeight = screenDp.height
 
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background

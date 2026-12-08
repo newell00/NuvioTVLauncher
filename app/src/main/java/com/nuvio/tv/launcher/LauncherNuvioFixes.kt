@@ -128,3 +128,18 @@ fun Modifier.ignoreOkFromBefore(): Modifier = androidx.compose.ui.composed {
             k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) && e.nativeKeyEvent.downTime < shownAt
     }
 }
+
+/**
+ * The real screen size in this page's dp. With the interface size below 100% a page draws at a smaller density, so
+ * `screenWidthDp`/`screenHeightDp` would cover only part of the screen: Home's full-screen hero picture and fade
+ * stopped short of the bottom (a dark band) while the trailer, drawn at window size, ran past the fade.
+ */
+@Composable
+fun rememberScreenDpSize(): androidx.compose.ui.unit.DpSize {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    return remember(config.screenWidthDp, config.screenHeightDp, config.densityDpi, density) {
+        val f = config.densityDpi / 160f / density
+        androidx.compose.ui.unit.DpSize((config.screenWidthDp * f).dp, (config.screenHeightDp * f).dp)
+    }
+}
