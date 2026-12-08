@@ -26,8 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * Small fixes for Nuvio One code the launcher depends on, each reached by a one-line hook (LAUNCHER_TOUCHPOINTS.md)
- * until Nuvio One fixes it.
+ * Small fixes to code that came from Nuvio One, each called from one line where it's used.
  */
 
 /** Curio is switched on in Menu & Features. Its Rate buttons elsewhere follow the switch. */

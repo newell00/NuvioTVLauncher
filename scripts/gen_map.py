@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes docs/MAP.md: every file the launcher adds on top of Nuvio One, with its top-level declarations.
 
-"Ours" = files added since the Nuvio One commit in NUVIO_ONE_BASE (update it after each Nuvio One merge).
+"Ours" = files added since NUVIO_ONE_BASE, the Nuvio One release we forked from.
   scripts/gen_map.py           regenerate docs/MAP.md
   scripts/gen_map.py --check   exit 1 if docs/MAP.md is out of date (CI)
 """

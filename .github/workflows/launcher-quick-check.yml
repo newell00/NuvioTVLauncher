@@ -1,4 +1,4 @@
-# On every push to a work branch: code map, touchpoints and the Kotlin compile, in minutes, so a broken build
+# On every push to a work branch: code map and the Kotlin compile, in minutes, so a broken build
 # shows up before a 30-minute test build. No Claude.
 name: "Launcher: quick check"
 
@@ -10,7 +10,6 @@ on:
       - "app/**"
       - "scripts/**"
       - "docs/MAP.md"
-      - "LAUNCHER_TOUCHPOINTS.md"
       - "NUVIO_ONE_BASE"
   workflow_dispatch:
 
