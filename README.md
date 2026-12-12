@@ -1,10 +1,7 @@
 <div align="center">
 
-<img src="assets/brand/app_logo_wordmark_readme.png" alt="Nuvio TV Launcher" width="340" />
+<img src="assets/readme/0-banner.png" alt="Nuvio TV Launcher: Turn on your TV. You're in Nuvio." width="880" />
 
-# Nuvio TV Launcher
-
-**Turn on your TV. You're in Nuvio.**<br>
 Smart streaming, Live TV and Sports, YouTube, Music and all your apps, in one place from the moment your TV wakes up. For Google TV, Android TV and Fire TV.
 
 [![Latest release](https://img.shields.io/github/v/release/Br0ck25/NuvioTVLauncher?label=latest%20release&style=for-the-badge)](https://github.com/Br0ck25/NuvioTVLauncher/releases/latest)
