@@ -109,7 +109,7 @@ Please search [existing issues](https://github.com/Br0ck25/NuvioTVLauncher/issue
 
 ## Support the project
 
-Nuvio TV Launcher: [Ko-fi](https://ko-fi.com/nuviotvlauncher). OneTube and Music come from Nuvio One by zoga2o3: [zoga2o3 on Ko-fi](https://ko-fi.com/zoga2o3).
+Nuvio TV Launcher: [Ko-fi](https://ko-fi.com/nuviotvlauncher). The app it is built on, Nuvio + IPTV, is made by homelessbrian: [Nuvio + IPTV on Ko-fi](https://ko-fi.com/homelessbrian).
 
 ## Credits
 

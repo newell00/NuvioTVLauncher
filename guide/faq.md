@@ -7,7 +7,7 @@
 <details>
 <summary><b>Where do sports scores come from?</b></summary>
 
-ESPN's public feed, FotMob's league data through Nuvio One's sports data service, TheSportsDB, WWE/AEW/TNA and boxing schedules, and sporting-events.org. Sports they don't cover are found in your own TV guide.
+ESPN's public feed, FotMob's league data through Nuvio + IPTV's sports data service, TheSportsDB, WWE/AEW/TNA and boxing schedules, and sporting-events.org. Sports they don't cover are found in your own TV guide.
 </details>
 
 <details>
