@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/readme/0-banner.png" alt="Nuvio TV Launcher: Turn on your TV. You're in Nuvio." width="880" />
+<img src="assets/readme/0-banner.png" alt="Nuvio TV Launcher: Everything Nuvio. Right at Home." width="880" />
 
 Smart streaming, Live TV and Sports, YouTube, Music and all your apps, in one place from the moment your TV wakes up. For Google TV, Android TV and Fire TV.
 
