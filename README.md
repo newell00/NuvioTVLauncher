@@ -20,7 +20,7 @@ Smart streaming, Live TV and Sports, YouTube, Music and all your apps, in one pl
 
 </div>
 
-Nuvio TV Launcher is a real Android TV home screen built on [Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV). Sign in with your Nuvio account and your setup follows you from TV to TV. It installs next to the official Nuvio app, so you can try it without giving anything up.
+Nuvio TV Launcher is a real Android TV home screen built on [Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV), with the best of [Nuvio One](https://github.com/zoga2o3-ops/Nuvio-One) and [Nuvio Arc](https://github.com/ysosrs123/NuvioTV-Fork) brought in on top. Sign in with your Nuvio account and your setup follows you from TV to TV. It installs next to the official Nuvio app, so you can try it without giving anything up.
 
 It's a media player. It doesn't host, provide or link to any content, and it ships with no channels, playlists or sources. Use sources you own or are allowed to access. It uses Trakt but is not endorsed or certified by Trakt (see the [privacy page](PRIVACY.md)).
 
@@ -109,16 +109,16 @@ Please search [existing issues](https://github.com/Br0ck25/NuvioTVLauncher/issue
 
 ## Support the project
 
-Nuvio TV Launcher: [Ko-fi](https://ko-fi.com/nuviotvlauncher). The app it is a fork of is made by zoga2o3: [Nuvio One on Ko-fi](https://ko-fi.com/zoga2o3).
+Nuvio TV Launcher: [Ko-fi](https://ko-fi.com/nuviotvlauncher). OneTube and Music come from Nuvio One by zoga2o3: [zoga2o3 on Ko-fi](https://ko-fi.com/zoga2o3).
 
 ## Credits
 
-Built on **[Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV)** by homelessbrian, which is built on **[Nuvio](https://github.com/NuvioMedia/NuvioTV)** by the NuvioMedia team. OneTube and Music come from **[Nuvio One](https://github.com/zoga2o3-ops/Nuvio-One)** by zoga2o3, the launcher's base until 1.2.5. Everyone else who made this possible is in **[Credits](guide/credits.md)**.
+Built on **[Nuvio + IPTV](https://github.com/homelessbrian/NuvioPlusIPTV)** by homelessbrian, which is built on **[Nuvio](https://github.com/NuvioMedia/NuvioTV)** by the NuvioMedia team. OneTube, Music and the compatibility check come from **[Nuvio One](https://github.com/zoga2o3-ops/Nuvio-One)** by zoga2o3, the launcher's base until 1.2.5. Smart source picking (Play best, finding the best source as you open a title) comes from **[Nuvio Arc](https://github.com/ysosrs123/NuvioTV-Fork)** by ysosrs123. Everyone else who made this possible is in **[Credits](guide/credits.md)**.
 
-Nuvio TV Launcher is an unofficial fork and is not affiliated with or endorsed by Nuvio One, NuvioMedia, homelessbrian, SmartTube, SponsorBlock, DeArrow, TiviMate, Google or YouTube.
+Nuvio TV Launcher is an unofficial fork and is not affiliated with or endorsed by Nuvio + IPTV (homelessbrian), Nuvio One, Nuvio Arc, NuvioMedia, SmartTube, SponsorBlock, DeArrow, TiviMate, Google or YouTube.
 
 ## Legal
 
-This app is a client-side player. It does not host, store or distribute any media. Only use sources you own or are authorized to access. Licensed under the **GNU General Public License v3.0**, like Nuvio One and Nuvio. See [LICENSE](LICENSE).
+This app is a client-side player. It does not host, store or distribute any media. Only use sources you own or are authorized to access. Licensed under the **GNU General Public License v3.0**, like Nuvio + IPTV and Nuvio. See [LICENSE](LICENSE).
 
 <sub>Maintainers: how releases are built is in [Releasing](guide/releasing.md).</sub>

@@ -14,7 +14,7 @@
 
 ## Profiles: what is shared and what is yours
 
-The launcher follows Nuvio One here, so profiles work the same way as in Nuvio One.
+The launcher follows Nuvio + IPTV here, so profiles work the same way as in Nuvio + IPTV.
 
 **Each profile has its own:**
 - Name, picture and PIN
